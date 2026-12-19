@@ -29,7 +29,7 @@
 <button type="button" id="scan" data-t="Wykryj UPS|Detect UPS"></button><output id="found"></output>
 <label><span data-t="Sterownik|Driver"></span><select id="driver">{% for driver in drivers %}<option>{{driver}}</option>{% endfor %}</select></label>
 <label><span data-t="Identyfikator UPS|UPS identifier"></span><input id="ups" required pattern="[a-zA-Z][a-zA-Z0-9_\-]{0,30}"></label>
-<button type="button" id="qnap">QNAP · qnapups</button>
+<button type="button" id="qnap" data-t="QNAP · tylko nazwa qnapups|QNAP · qnapups name only"></button>
 </fieldset>
 <fieldset hidden><legend data-t="02 / 03 · Sieć i użytkownicy|02 / 03 · Network and users"></legend>
 <label><span data-t="Adres IPv4 hosta · TCP 3493|Host IPv4 address · TCP 3493"></span><input id="listen" required></label>
@@ -41,7 +41,7 @@
 {% for value,label in [('off','Nigdy|Never'),('time','Po czasie|After timeout'),('charge','Próg baterii|Battery threshold'),('any','Dowolny warunek|Either condition'),('both','Oba warunki|Both conditions')] %}<option value="{{value}}" data-t="{{label}}"></option>{% endfor %}</select></label>
 <div class="row"><label><span data-t="Czas (s)|Timeout (s)"></span><input id="seconds" type="number" min="5" max="86400" required></label><label><span data-t="Bateria (%)|Battery (%)"></span><input id="level" type="number" min="1" max="100" required></label></div>
 <p data-t="Zostaw zapas na zamknięcie gości. Powrót sieci anuluje odliczanie tylko przed rozpoczęciem wyłączania.|Allow time to stop guests. Mains recovery cancels the countdown only before shutdown begins."></p>
-<pre id="summary"></pre></fieldset>
+<p data-t="Przy aktywnej ochronie LB, ≤10% lub ≤60 s pracy na baterii mają pierwszeństwo przed progami. Brak odczytu przez 60 s po OB uruchamia zamykanie. FSD może zamknąć też klientów.|When enabled, LB, ≤10% or ≤60 s remaining on battery override thresholds. 60 s without data after OB initiates shutdown. FSD can shut down clients too."></p><pre id="summary"></pre></fieldset>
 <footer><button type="button" id="back" data-t="Wstecz|Back"></button><button id="next" class="primary"></button></footer></form></section>
 <section id="tools" hidden><h1 data-t="Diagnostyka|Diagnostics"></h1>
 <div class="row"><button id="restart" data-t="Uruchom NUT ponownie|Restart NUT"></button><button id="backup" data-t="Utwórz kopię lokalną|Create local backup"></button><button id="restore" data-t="Przywróć kopię|Restore backup"></button></div>

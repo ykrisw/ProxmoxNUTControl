@@ -17,9 +17,10 @@ exec 9>/run/pnc-manage.lock
 flock -n 9 || fail 'Another management operation is running'
 platform(){
   [[ $(pveversion) == pve-manager/9.* ]] || fail 'Requires PVE 9'
+  [[ ! -e /etc/killpower && ! -L /etc/killpower ]] || fail "Unsafe NUT powerdown flag"
   [[ ! -e /etc/pve/corosync.conf ]] || fail 'Standalone nodes only'
   systemctl is-active --quiet pve-guests || fail 'pve-guests is inactive'
-  for path in app.py control.py templates/index.html static/{app.js,style.css} systemd/pnc-{network,driver}.conf systemd/pnc-{guard,web,recover,repair}.service; do
+  for path in app.py control.py lan.py templates/index.html static/{app.js,style.css} systemd/pnc-{network,driver}.conf systemd/pnc-{guard,web,recover,repair}.service; do
     [[ -s $path ]] || fail "Missing $path"
   done
   /usr/bin/python3 -I -c 'import ast,pathlib; [ast.parse(pathlib.Path(f).read_text()) for f in ("app.py","control.py")]'
@@ -33,7 +34,10 @@ conflict(){
   for unit in nut-monitor nut-server nut-driver-enumerator pnc-web pnc-guard pnc-recover pnc-repair; do
     [[ $(systemctl show "$unit.service" -p LoadState --value) == not-found ]] || return 0
   done
-  ports=$(ss -Hlnt 'sport = :3493 or sport = :8099') || fail 'Cannot check ports'
+  for unit in "$units"/nut-driver@*.service.d "$units"/nut-driver.target.wants/nut-driver@*.service "$units"/nut-monitor.service; do
+    [[ ! -e $unit && ! -L $unit ]] || return 0
+  done
+  ports=$(ss -Hlnt 'sport = :3493') || fail 'Cannot check ports'
   command -v upsd >/dev/null || pgrep -x 'upsd|upsmon' >/dev/null || [[ -n $ports ]]
 }
 password(){
@@ -43,7 +47,7 @@ password(){
 }
 deploy(){
   install -d -m755 "$base"/{templates,static}
-  install -m644 app.py control.py "$base/"
+  install -m644 app.py control.py lan.py "$base/"
   install -m644 templates/index.html "$base/templates/"
   install -m644 static/{app.js,style.css} "$base/static/"
   install -m644 systemd/pnc-{web,guard,recover,repair}.service "$units/"
@@ -61,7 +65,7 @@ ready(){
   for attempt in {1..15}; do
     if systemctl is-active --quiet pnc-web && systemctl is-active --quiet pnc-guard &&
       [[ -f /run/pnc-guard/state ]] &&
-      /usr/bin/python3 -I -c 'import urllib.request as u; assert b"ProxmoxNUTControl" in u.build_opener(u.ProxyHandler({})).open("http://127.0.0.1:8099/",timeout=2).read()' 2>/dev/null; then
+      /usr/bin/python3 -I "$base/lan.py" probe 2>/dev/null; then
       runuser -u pnc -- /usr/bin/sudo -n /usr/bin/python3 -I /opt/pnc/control.py rpc <<< '["status",{}]' >/dev/null
       return
     fi
@@ -78,7 +82,7 @@ rollback(){
   cp -a "$snapshot/rule" "$rule"
   for unit in "${assets[@]}"; do
     if [[ -f $snapshot/$unit ]]; then
-      cp -a "$snapshot/$unit" "$units/"
+      cp -a "$snapshot/$unit" "$units/$unit"
     else
       if [[ $unit == *.service ]]; then systemctl disable "$unit" || true; fi
       rm -f "$units/$unit"
@@ -87,6 +91,42 @@ rollback(){
   systemctl daemon-reload
   systemctl restart pnc-guard pnc-web
   exit 1
+}
+# Only installations which recorded ownership before the first configuration
+# may purge. Never pass package names read from disk to dpkg.
+purge_check(){
+  [[ -f $state/managed-nut && $(<"$state/managed-nut") == 'nut-server nut-client' ]] || fail 'No NUT ownership record'
+  [[ ! -L /etc/nut && ! -L /etc/pnc && ! -L $state ]] || fail 'Unexpected symlink'
+  local path
+  for path in /etc/nut/* /etc/nut/.[!.]* /etc/nut/..?*; do
+    [[ -e $path || -L $path ]] || continue
+    [[ -f $path && ! -L $path ]] || fail "Unexpected NUT file: $path"
+    case ${path##*/} in
+      nut.conf|ups.conf|upsd.conf|upsd.users|upsmon.conf|upssched.conf) ;;
+      *) fail "Preserve unmanaged file before purge: $path" ;;
+    esac
+  done
+  dpkg --no-act --purge nut-server nut-client
+}
+purge_nut(){
+  local path name
+  systemctl stop nut-driver-enumerator.path nut.target nut-server.service nut-driver.target
+  systemctl unmask nut-monitor.service
+  for path in "$units"/nut-driver.target.wants/nut-driver@*.service; do
+    [[ -L $path ]] || continue
+    name=${path##*/}
+    systemctl disable --now "$name"
+  done
+  for path in "$units"/nut-driver@*.service.d; do
+    [[ -d $path && ! -L $path ]] || continue
+    rm -f "$path"/nut-driver-enumerator-generated{,-checksum}.conf
+    rmdir "$path" 2>/dev/null || true
+  done
+  dpkg --purge nut-server nut-client
+  if [[ -d /etc/nut ]]; then
+    rm -f /etc/nut/{nut.conf,ups.conf,upsd.conf,upsd.users,upsmon.conf,upssched.conf}
+    rmdir /etc/nut
+  fi
 }
 case ${1:-} in
  check|install)
@@ -98,8 +138,10 @@ case ${1:-} in
   if getent passwd pnc >/dev/null || getent group pnc >/dev/null; then fail 'Account conflict'; fi
   if [[ $1 == check ]]; then echo 'No conflict detected'; exit 0; fi
   [[ ${2:-} == --clean-host ]] || fail 'Confirm with --clean-host'
+  [[ $# == 5 ]] || fail 'Usage: install --clean-host HOST_IP HTTPS_PORT ADMIN_CIDR'
+  /usr/bin/python3 -I lan.py check "$3" "$4" "$5"
   apt-get update
-  apt-get --no-remove install -y nut-server nut-client python3-flask gunicorn sudo
+  apt-get --no-remove install -y nut-server nut-client python3-flask gunicorn sudo openssl
   command -v upsdrvsvcctl >/dev/null || fail 'NUT 2.8 required'
   systemctl mask --now nut-monitor.service
   systemctl enable nut.target nut-driver.target nut-driver-enumerator.service nut-server.service
@@ -108,16 +150,34 @@ case ${1:-} in
   install -d -m750 -g pnc /etc/pnc
   deploy
   touch "$state/owned"
+  echo 'nut-server nut-client' > "$state/managed-nut"
+  /usr/bin/python3 -I "$base/lan.py" configure "$3" "$4" "$5"
   password
   systemctl enable --now pnc-guard pnc-web
   ready
   ;;
- update|password|uninstall)
+ update|password|uninstall|lan)
   [[ -f $state/owned && ! -L $base && -d $base ]] || fail 'Installation not owned by PNC'
   case $1 in
+    lan)
+      [[ $# == 4 ]] || fail 'Usage: lan HOST_IP HTTPS_PORT ADMIN_CIDR'
+      snapshot=$(mktemp -d "$state/lan.XXXXXX")
+      cp -a /etc/pnc/. "$snapshot/"
+      systemctl stop pnc-web
+      if /usr/bin/python3 -I "$base/lan.py" configure "$2" "$3" "$4" && systemctl start pnc-web && ready; then
+        rm -rf "$snapshot"
+      else
+        cp -a "$snapshot/." /etc/pnc/
+        systemctl restart pnc-web
+        fail 'HTTPS change failed. Previous identity restored.'
+      fi ;;
     password) password; systemctl enable --now pnc-guard pnc-web; systemctl restart pnc-web; ready ;;
     update)
       platform
+      if [[ ! -e /etc/pnc/lan.env ]]; then
+        [[ $# == 4 ]] || fail 'First HTTPS upgrade requires update HOST_IP HTTPS_PORT ADMIN_CIDR'
+        /usr/bin/python3 -I lan.py configure "$2" "$3" "$4"
+      fi
       /usr/bin/python3 -I control.py preflight
       snapshot=$(mktemp -d "$state/update.XXXXXX")
       cp -a "$base" "$snapshot/app"
@@ -138,14 +198,30 @@ case ${1:-} in
     uninstall)
       [[ ${2:-} == --disable-protection ]] || fail 'Confirm with --disable-protection'
       [[ ! -e $state/pending.json ]] || fail 'Recover configuration first'
+      [[ $# == 2 || ( $# == 3 && $3 == --purge-nut ) ]] || fail 'Unknown uninstall option'
+      if [[ ${3:-} == --purge-nut ]]; then purge_check; fi
+      systemctl stop pnc-web
+      /usr/bin/python3 -I control.py preflight || { systemctl start pnc-web; fail 'Confirm mains power and UPS connectivity before uninstall'; }
       systemctl disable --now pnc-web pnc-guard
+      systemctl stop pnc-repair.service pnc-recover.service
+      if [[ ${3:-} == --purge-nut ]]; then purge_nut; fi
       if [[ -f $units/pnc-recover.service ]]; then systemctl disable pnc-recover; fi
       rm -f "$units/$network" "$units/$driver" "$rule" "$units"/pnc-{web,guard,recover,repair}.service "$admin" "$state/owned"
+      rmdir "$units/nut-driver@.service.d" "$units/nut-server.service.d" 2>/dev/null || true
+      rm -f /etc/pnc/{server.crt,server.key,lan.env,ca.crt}
+      rmdir /etc/pnc
       rm -rf "$base"
       userdel pnc
       systemctl daemon-reload
-      echo 'Protection removed. NUT, its monitor mask and private configuration backups retained.'
+      if [[ ${3:-} == --purge-nut ]]; then
+        rm -rf "$state"
+        systemctl reset-failed nut-server.service nut-monitor.service nut-driver-enumerator.service 2>/dev/null || true
+        exec 9>&-
+        /bin/bash ./manage.sh check || fail 'Purge finished but clean install check failed'
+      else
+        echo 'Protection removed. NUT, its monitor mask and private configuration backups retained.'
+      fi
       ;;
   esac ;;
- *) fail 'Usage: manage.sh check|install --clean-host|update|password|uninstall --disable-protection' ;;
+ *) fail 'Usage: manage.sh check|install --clean-host IP PORT ADMIN_CIDR|update|lan IP PORT ADMIN_CIDR|password|uninstall --disable-protection [--purge-nut]' ;;
 esac

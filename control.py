@@ -1,3 +1,4 @@
+import socket, secrets
 import fcntl, ipaddress, json, os, re, subprocess, sys, tempfile, time
 from pathlib import Path
 
@@ -52,13 +53,13 @@ def validate(c):
         check(
             isinstance(p, str)
             and re.fullmatch("[a-zA-Z][a-zA-Z0-9_-]{0,30}", u)
-            and u.lower() != "global"
+            and u.lower() not in ("global", "pnc_notify")
             and re.fullmatch("[a-zA-Z0-9_.-]{12,80}", p)
         )
     return c
 
 
-def render(c):
+def render(c, secret=None):
     validate(c)
     listen = "LISTEN 127.0.0.1 3493\n"
     if c["listen"] != "127.0.0.1":
@@ -70,7 +71,8 @@ def render(c):
         "upsd.users": "".join(
             f"[{u}]\n password = {p}\n upsmon secondary\n"
             for u, p in c["users"].items()
-        ),
+        )
+        + (f"[pnc_notify]\n password = {secret}\n actions = FSD\n" if secret else ""),
     }
 
 
@@ -217,7 +219,7 @@ class Control:
                 run("systemctl", "stop", "nut-server", "nut-driver.target")
 
     def apply(self, c):
-        files = render(c)
+        files = render(c, secrets.token_hex(24))
         if not self.demo:
             require_local(c["listen"])
         self.recover()
@@ -261,6 +263,13 @@ class Control:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             self.recover()
             c = self.read()
+            if (
+                not self.demo
+                and action in ("save", "restore", "restart")
+                and self.config.exists()
+                and c["mode"] != "off"
+            ):
+                check(source(self.sample(c).get("ups.status", "")) == "mains")
             if action == "save":
                 check(
                     isinstance(data, dict)
@@ -344,11 +353,64 @@ class Control:
         )
 
 
-def shutdown(control):
+def notify_clients(name, secret, port=3493, grace=15):
+    """Set upsd's software FSD flag. Never send a UPS command or write a killpower flag."""
+    with socket.create_connection(
+        ("127.0.0.1", port), timeout=2
+    ) as sock, sock.makefile("rb") as stream:
+
+        def send(command):
+            sock.sendall((command + "\n").encode("ascii"))
+            return stream.readline(512).decode("ascii").strip()
+
+        for command in ("USERNAME pnc_notify", "PASSWORD " + secret, "FSD " + name):
+            if not send(command).startswith("OK"):
+                raise ValueError("FSD rejected")
+        deadline = time.monotonic() + grace
+        while grace:
+            reply = send("GET NUMLOGINS " + name).split()
+            check(len(reply) == 3 and reply[:2] == ["NUMLOGINS", name])
+            if int(reply[2]) == 0:
+                return "CLIENTS LOGGED OUT"
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return "CLIENT WAIT EXPIRED"
+            time.sleep(min(1, remaining))
+        return "EMERGENCY NO WAIT"
+
+
+def emergency(values):
+    charge = level(values)
+    try:
+        runtime = float(values.get("battery.runtime", ""))
+    except (TypeError, ValueError):
+        runtime = None
+    return (
+        "LB" in values.get("ups.status", "").split()
+        or (charge is not None and 0 <= charge <= 10)
+        or (runtime is not None and 0 <= runtime <= 60)
+    )
+
+
+def shutdown(control, name=None, urgent=False):
     if control.demo:
         control.log("SIM POWER OFF")
         return
+    if os.path.lexists("/etc/killpower"):
+        control.log("BLOCKED: /etc/killpower")
+        raise ValueError("Unsafe NUT powerdown flag")
     run("systemctl", "is-active", "pve-guests.service")
+    if name:
+        try:
+            users = (control.nut / "upsd.users").read_text()
+            match = re.search(
+                r"(?m)^\[pnc_notify\]\n password = ([a-f0-9]{48})$", users
+            )
+            check(match)
+            result = notify_clients(name, match[1], grace=0 if urgent else 15)
+            control.log("FSD " + result)
+        except (OSError, ValueError):
+            control.log("FSD NOT CONFIRMED")
     control.log("POWER OFF")
     run("systemctl", "poweroff", "--no-block")
 
@@ -378,12 +440,18 @@ class Watchdog:
         self.path = control.root / "outage"
         self.last = None
         self.fired = False
-        self.name = self.since = None
+        self.name = self.since = self.lost = None
         if self.path.exists():
             try:
-                boot, name, since = json.loads(self.path.read_text())
+                boot, name, since, *rest = json.loads(self.path.read_text())
                 if boot == self.boot and 0 <= since <= time.monotonic():
                     self.name, self.since = name, since
+                    if (
+                        rest
+                        and isinstance(rest[0], (float, int))
+                        and since <= rest[0] <= time.monotonic()
+                    ):
+                        self.lost = rest[0]
             except (ValueError, TypeError):
                 control.log("INVALID OUTAGE STATE")
 
@@ -394,13 +462,41 @@ class Watchdog:
             self.last = (name, state)
         if self.name != name or state == "mains":
             self.name = name
-            self.since = None
+            self.since = self.lost = None
             self.fired = False
             self.path.unlink(missing_ok=True)
         if state == "battery" and self.since is None:
             self.since = now
             write(self.path, json.dumps([self.boot, name, now]))
+        if self.since is not None:
+            lost = (
+                (self.lost if self.lost is not None else now)
+                if not status.strip()
+                else None
+            )
+            if lost != self.lost:
+                self.lost = lost
+                write(self.path, json.dumps([self.boot, name, self.since, lost]))
         return state
+
+    def measure(self, c):
+        try:
+            return self.control.sample(c) if self.control.config.exists() else {}
+        except (OSError, subprocess.SubprocessError, UnicodeError):
+            return {}
+
+    def reason(self, c, v, now):
+        status = v.get("ups.status", "")
+        self.observe(c["name"], status, now)
+        if c["mode"] == "off" or self.since is None:
+            return None
+        if self.lost is not None and now - self.lost >= 60:
+            return "COMM LOST"
+        if source(status) == "battery" and emergency(v):
+            return "CRITICAL"
+        if decision(c, status, level(v), now - self.since):
+            return "POLICY"
+        return None
 
     def tick(self):
         ctl = self.control
@@ -419,30 +515,28 @@ class Watchdog:
                         run("systemctl", "start", "--no-block", "pnc-repair.service")
                     return
         c = ctl.read()
-        try:
-            values = ctl.sample(c) if ctl.config.exists() else {}
-        except (OSError, subprocess.SubprocessError, UnicodeError):
-            values = {}
-        now = time.monotonic()
-        status = values.get("ups.status", "")
-        state = self.observe(c["name"], status, now)
-        elapsed = int(now - self.since) if self.since is not None else 0
-        if not self.fired and decision(c, status, level(values), elapsed):
+        values = self.measure(c)
+        reason = self.reason(c, values, time.monotonic())
+        if not self.fired and reason:
             with (ctl.root / "lock").open("a") as lock:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 if ctl.read() != c or ctl.pending.exists():
                     return
-                fresh = ctl.sample(c)
-                status = fresh.get("ups.status", "")
-                state = self.observe(c["name"], status, time.monotonic())
-                if decision(c, status, level(fresh), elapsed):
-                    shutdown(ctl)
+                values = self.measure(c)
+                reason = self.reason(c, values, time.monotonic())
+                if reason:
+                    ctl.log("SHUTDOWN " + reason)
+                    shutdown(ctl, c["name"], reason != "POLICY")
                     self.fired = True
+        now = time.monotonic()
+        state = source(values.get("ups.status", ""))
+        elapsed = int(now - self.since) if self.since is not None else 0
         write(
             ctl.state,
             json.dumps(
                 dict(
                     source=state,
+                    lost=int(now - self.lost) if self.lost is not None else None,
                     elapsed=elapsed if self.since is not None else 0,
                     fired=self.fired,
                 )

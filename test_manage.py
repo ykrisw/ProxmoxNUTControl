@@ -24,11 +24,11 @@ class Installer(unittest.TestCase):
             "var/lib",
         ]:
             (r / name).mkdir(parents=True, exist_ok=True)
-        for name in ["app.py", "control.py"]:
+        for name in ["app.py", "control.py", "lan.py"]:
             shutil.copy(name, r / name)
         for name in ["static", "templates", "systemd"]:
             shutil.copytree(name, r / name)
-        for cmd in "dirname flock mv cp chmod touch rm mktemp".split():
+        for cmd in "dirname flock mv cp chmod touch rm rmdir mktemp".split():
             (r / "bin" / cmd).symlink_to(shutil.which(cmd))
         stub = r / "bin/stub"
         stub.write_text("""#!/bin/bash
@@ -36,6 +36,7 @@ cmd=${0##*/}
 echo "$cmd $1" >> "$ROOT/ops"
 case $cmd in
  pveversion) echo pve-manager/9.1 ;;
+ dpkg) if [[ -e $ROOT/dependency ]]; then exit 1; fi ;;
  dpkg-query|getent|pgrep) exit 1 ;;
  systemctl)
    if [[ $1 == show ]]; then echo not-found; fi
@@ -49,6 +50,7 @@ case $cmd in
    /usr/bin/install "${args[@]}" ;;
  visudo) /bin/cat >/dev/null ;;
  python3)
+   if [[ $3 == configure ]]; then touch "$ROOT/etc/pnc/lan.env"; fi
    if [[ ${*: -1} == password ]]; then touch "$ROOT/etc/pnc/admin"; fi ;;
  ss) echo "${PORT:-}" ;;
 esac
@@ -56,7 +58,7 @@ esac
         stub.chmod(0o700)
         for (
             cmd
-        ) in "pveversion systemctl apt-get runuser useradd userdel visudo install chown python3 ss dpkg-query getent pgrep upsdrvsvcctl".split():
+        ) in "pveversion systemctl dpkg apt-get runuser useradd userdel visudo install chown python3 ss dpkg-query getent pgrep upsdrvsvcctl".split():
             (r / "bin" / cmd).symlink_to(stub)
         script = Path("manage.sh").read_text().replace("$EUID == 0", "$EUID != 0")
         script = script.replace("/usr/sbin:/usr/bin:/sbin:/bin", str(r / "bin"))
@@ -78,14 +80,21 @@ esac
         return res
 
     def install(self):
-        self.invoke("install", "--clean-host")
+        self.invoke("install", "--clean-host", "192.168.5.1", "8443", "192.168.5.10/32")
         self.assertTrue((self.root / "var/lib/pnc/owned").exists())
 
     def test_lifecycle(self):
         self.invoke("check")
         self.invoke("install", success=False)
         self.install()
-        self.invoke("install", "--clean-host", success=False)
+        self.invoke(
+            "install",
+            "--clean-host",
+            "192.168.5.1",
+            "8443",
+            "192.168.5.10/32",
+            success=False,
+        )
         self.invoke("password")
         self.invoke("update")
         self.assertEqual(
@@ -98,10 +107,51 @@ esac
         self.assertFalse((self.root / "var/lib/pnc/owned").exists())
         self.assertTrue((self.root / "var/lib/pnc").exists())
 
-    def test_conflicts(self):
-        self.invoke("install", "--clean-host", success=False, port="busy")
+    def test_purge_reinstall(self):
+        self.install()
+        self.invoke("lan", "192.168.5.1", "9443", "192.168.5.10/32")
         (self.root / "etc/nut").mkdir()
-        self.invoke("install", "--clean-host", success=False)
+        (self.root / "etc/nut/ups.conf").touch()
+        self.invoke("uninstall", "--disable-protection", "--purge-nut")
+        for path in ("etc/nut", "var/lib/pnc", "etc/pnc", "opt/pnc"):
+            self.assertFalse((self.root / path).exists())
+        self.install()
+
+    def test_purge_guards(self):
+        self.install()
+        args = ("uninstall", "--disable-protection", "--purge-nut")
+        (self.root / "dependency").touch()
+        self.invoke(*args, success=False)
+        (self.root / "dependency").unlink()
+        (self.root / "etc/nut").mkdir()
+        extra = self.root / "etc/nut/unrelated"
+        extra.touch()
+        self.invoke(*args, success=False)
+        self.assertTrue(extra.exists())
+        extra.unlink()
+        (self.root / "var/lib/pnc/managed-nut").unlink()
+        self.invoke(*args, success=False)
+        self.assertTrue((self.root / "var/lib/pnc/owned").exists())
+
+    def test_conflicts(self):
+        self.invoke(
+            "install",
+            "--clean-host",
+            "192.168.5.1",
+            "8443",
+            "192.168.5.10/32",
+            success=False,
+            port="busy",
+        )
+        (self.root / "etc/nut").mkdir()
+        self.invoke(
+            "install",
+            "--clean-host",
+            "192.168.5.1",
+            "8443",
+            "192.168.5.10/32",
+            success=False,
+        )
         self.assertNotIn("apt-get", (self.root / "ops").read_text())
 
     def test_cluster(self):

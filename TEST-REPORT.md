@@ -1,4 +1,20 @@
-# Preview 1 — wyniki po przeglądzie
+# Preview 1 — pakiet laboratoryjny HTTPS
+
+Punkt odniesienia to a6a7759. Testy w izolowanym Debianie 13, bez instalowania na hoście PVE.
+
+| Próba | Wynik |
+|---|---|
+| Python unittest | 51/51, bez pominięć. Obejmuje ochronę, walidację LAN, odmowę HTTP, obcy port i IP, ignorowanie X-Forwarded-For, procedury usuwania |
+| Firefox ESR 153.5.1 | HTTPS na prywatnym IPv4 port 18443, Gunicorn 23.0.0 z Debiana oraz 27.0.1, konto i UPS w symulatorze. Sprawdzono zaufanie do CA przez NSS, bez omijania błędów TLS, logowanie, język, kreator, nazwę qnapups i OB/OL. Test na tej samej maszynie. Brak próby z fizycznego drugiego komputera i z zaporą PVE |
+| Ograniczenia przeglądarki | W środowisku headless wymagane było wyłączenie izolacji procesu treści Firefoksa. Przy ponownym użyciu profilu z zachowanym językiem test oczekiwał napisu EN po przełączeniu na PL. Na czystym profilu z zaufanym CA przeszedł |
+| NUT 2.8.1 | dummy-ups → upsd → upsc i klient TCP. LOGIN bez uwierzytelnienia i błędne hasło odrzucone. Poprawny secondary widoczny przez LIST CLIENT. Odmowa PRIMARY i FSD dla secondary. Utrata sterownika i ponowne połączenie. Oddzielne konto z prawem FSD ustawiło flagę. Podłączony klient odczytał FSD, a limit oczekiwania wygasł bez wymuszania jego odłączenia. W teście limit skrócono do 1 s |
+| Polityka | OB z LB, ≤10%, ≤60 s, tryb wyłączony, utrata odczytu po OB przez 59 i 60 s, restart procesu, powrót OL przy ostatniej kontroli, blokada killpower i niedostępny upsd. Czas graniczny symulowany. Brak fizycznego odcięcia i poleceń do hosta |
+| Instalator | Instalacja → zmiana LAN → pełna deinstalacja → ponowna instalacja. Blokady przy braku własności, błędzie symulacji zależności i dodatkowym pliku. Skrypt relokowany do katalogu tymczasowego, polecenia systemowe i obsługa pakietów zastąpione atrapami |
+| Statyczne | ShellCheck, node --check, visudo i systemd-analyze --user verify z tymczasowymi ścieżkami pakietów |
+
+**QuTS hero pozostaje niezweryfikowany.** Brak urządzenia QNAP, próba odczytu dokumentacji producenta zwróciła HTTP 403. Testy protokołu nie ustalają nazwy konta ani wymagań konkretnej wersji firmware. Pozostają próby na osobnym PVE 9 z USB, VM, LXC i NAS opisane w [LAB-PVE9.md](LAB-PVE9.md).
+
+## Historia — a6a7759
 
 Punkt odniesienia to zachowany commit 2b311ef. Poniższe próby przeprowadzono w izolowanym środowisku Debian 13, bez połączenia z hostem PVE.
 

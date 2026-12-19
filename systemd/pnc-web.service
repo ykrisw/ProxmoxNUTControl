@@ -1,13 +1,15 @@
 [Unit]
 Description=ProxmoxNUTControl web
-After=network.target
+Wants=network-online.target
+After=network-online.target
 
 [Service]
 User=pnc
 Group=pnc
 WorkingDirectory=/opt/pnc
 Environment=PNC_HOST=yes
-ExecStart=/usr/bin/gunicorn --workers 1 --timeout 660 --forwarded-allow-ips= --bind 127.0.0.1:8099 app:app
+EnvironmentFile=/etc/pnc/lan.env
+ExecStart=/usr/bin/gunicorn --workers 1 --timeout 660 --forwarded-allow-ips= --threads 4 --bind ${PNC_IP}:${PNC_PORT} --certfile /etc/pnc/server.crt --keyfile /etc/pnc/server.key app:app
 Restart=on-failure
 PrivateTmp=true
 ProtectHome=true

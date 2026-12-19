@@ -159,12 +159,12 @@ class Preview(unittest.TestCase):
             self.fail("guard timeout")
 
         try:
-            self.c.request("simulate", dict(status="OB", charge=10))
+            self.c.request("simulate", dict(status="OB", charge=40))
             wait_for(lambda s: s["guard"] and s["guard"]["elapsed"] >= 2)
             self.c.request("simulate", dict(status="OL", charge=10))
             wait_for(lambda s: s["guard"]["elapsed"] == 0)
             self.assertFalse(self.c.status()["guard"]["fired"])
-            self.c.request("simulate", dict(status="OB", charge=10))
+            self.c.request("simulate", dict(status="OB", charge=40))
             wait_for(lambda s: s["guard"]["fired"])
             self.assertEqual(
                 sum("SIM POWER OFF" in line for line in self.c.status()["events"]), 1

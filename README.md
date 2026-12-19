@@ -29,11 +29,17 @@ pojawić się pojedynczy wpis SIM POWER OFF. Symulator nie otwiera portu NUT.
 Docelowa platforma to samodzielny węzeł PVE 9 / Debian 13, systemd i NUT 2.8.1. Wymagany
 jest działający pve-guests.service, skonfigurowane repozytoria APT i
 dostęp do konsoli. Zweryfikuj źródła przed uruchomieniem jako root.
+Pobierz archiwum tar.gz konkretnego commitu z prywatnego GitHub po zalogowaniu.
+Przenieś je na węzeł i rozpakuj w pustym katalogu przez
+`tar -xzf ARCHIWUM.tar.gz --strip-components=1`. Skrypt korzysta z lokalnych
+plików i repozytoriów APT. Na PVE nie potrzeba Git, konta ani tokenu GitHub.
+Przed instalacją ogranicz port panelu w zaporze do stacji administratora.
+Poniższy przykład wymaga podmiany IP hosta, portu HTTPS i sieci administratora.
 Instalator odmawia pracy przy obecności konfiguracji Corosync. Nie instaluj na węźle ze skonfigurowanym NUT.
 
 ```bash
 ./manage.sh check
-./manage.sh install --clean-host
+./manage.sh install --clean-host 192.168.10.20 8443 192.168.10.50/32
 systemctl status pnc-web pnc-guard
 ```
 
@@ -44,24 +50,41 @@ sudo, instaluje aplikację w /opt/pnc i pyta o hasło. Maskuje nut-monitor,
 aby upsmon nie realizował równoległej polityki wyłączania. Przy przerwanej
 instalacji sprawdź stan pakietów i usług przed kolejną próbą.
 
-Z komputera administratora uruchom `ssh -N -L 8099:127.0.0.1:8099 admin@HOST`
-z właściwym kontem SSH i otwórz lokalny adres panelu. Nie wystawiaj HTTP
-w LAN. Panel utrzymuje jedną sesję przez 30 minut. Siódma próba logowania
-w ciągu minuty jest blokowana.
+## Firefox w LAN
+
+Panel nasłuchuje tylko na wybranym adresie IPv4 RFC1918 i porcie 1024–65535 z wyłączeniem 3493 i 8006. Aplikacja dopuszcza ruch ze wskazanego zakresu prywatnego CIDR i samego hosta na potrzeby testu gotowości. Preferuj /32. Nie ufa nagłówkom X-Forwarded-For. Kontrola działa po zestawieniu TLS, więc nadal stosuj zaporę. Nie wystawiaj portu do Internetu.
+
+1. Przenieś z konsoli PVE wyłącznie **/etc/pnc/ca.crt** na stację administratora np. na nośniku USB. Porównaj odcisk SHA-256 z wynikiem instalatora lub `openssl x509 -in /etc/pnc/ca.crt -noout -fingerprint -sha256` na hoście. Nie kopiuj server.key.
+2. W osobnym profilu Firefox otwórz Ustawienia → Prywatność i bezpieczeństwo → Certyfikaty → Wyświetl certyfikaty → Organy certyfikacji. Zaimportuj zweryfikowany certyfikat z zaufaniem dla witryn. Otwórz `https://192.168.10.20:8443/` z właściwym IP i portem. Nie akceptuj ostrzeżeń TLS. SSH nie jest potrzebny.
+3. Panel utrzymuje jedną sesję przez 30 minut. Po sześciu nieudanych próbach w ciągu minuty kolejne logowania są blokowane. Klucz podpisujący lokalnego CA jest usuwany po wygenerowaniu certyfikatu serwera. Certyfikat serwera wygasa po 364 dniach.
+4. Zmień parametry lub odnów certyfikat przez `./manage.sh lan 192.168.10.20 9443 192.168.10.50/32`. Każde wywołanie tworzy nowy CA. Usuń stary z Firefoksa i powtórz weryfikację. Zmiana restartuje wyłącznie panel. Pierwsza aktualizacja z wersji HTTP wymaga tych samych trzech parametrów po `update`. Po niej zapisz konfigurację UPS na zasilaniu sieciowym, aby utworzyć konto powiadomień FSD.
+
+## Konfiguracja NUT
 
 1. Podłącz jeden UPS. Użyj wykrywania USB. Jeden rozpoznany wynik wybiera sterownik automatycznie. Przy wielu wynikach sprawdź model i odłącz pozostałe urządzenia. Identyfikator musi zaczynać się literą. QNAP ustawia qnapups.
 2. Pozostaw 127.0.0.1 lub wskaż konkretny adres IPv4 interfejsu serwera. Najpierw ogranicz TCP 3493 na zaporze PVE do zaufanych klientów. NUT pozwala na anonimowe odczyty, a protokół w tym profilu nie wymusza TLS. Konta secondary służą do monitorowania, nie mają uprawnień do poleceń UPS. Każdy klient powinien mieć własne konto.
 3. Przy pierwszym zapisie pozostaw ochronę wyłączoną. Sprawdź stan usług, odczyty i logi. Zapis uruchamia enumerację, restart sterowników oraz upsd. Przy błędzie następuje próba przywrócenia poprzedniej konfiguracji. Nie restartuj usług podczas awarii zasilania.
-4. Na komputerze klienckim sprawdź `upsc qnapups@HOST:3493`. W kliencie NUT dla Windows, macOS, Linux lub TrueNAS podaj ten sam identyfikator, host i port. Przykład dla upsmon 2.8 to `MONITOR qnapups@HOST 1 NAZWA HASŁO secondary`. Na QNAP wybierz sieciowy UPS i podaj IP. Wymagania dotyczące kont zależą od firmware. Klientów skonfiguruj do samodzielnej reakcji na OB/LB. Preview nie rozsyła FSD po przekroczeniu własnych progów.
+4. Na komputerze klienckim sprawdź `upsc qnapups@HOST:3493`. W kliencie NUT dla Windows, macOS, Linux lub TrueNAS podaj ten sam identyfikator, host i port. Przykład dla upsmon 2.8 to `MONITOR qnapups@HOST 1 NAZWA HASŁO secondary`. Na QNAP wybierz sieciowy UPS i podaj IP. Wymagania dotyczące kont zależą od firmware. Klientów skonfiguruj do samodzielnej reakcji na OB/LB. Test LOGIN i ograniczenia QuTS hero opisuje [procedura laboratoryjna](LAB-PVE9.md).
 5. Sprawdź zamykanie każdego gościa, ustawienia kolejności i limity czasu PVE oraz obsługę ACPI lub QEMU Guest Agent. Pozostaw rezerwę na wyłączenie gości i hosta. Dopiero wtedy wybierz próg czasowy (5–86400 s), poziom (1–100%), dowolny warunek lub oba. Przy aktywnej awarii zapis lub przywrócenie może skutkować natychmiastowym wyłączeniem.
 
 ## Utrata łączności i restart
 
-Przy braku wiarygodnego odczytu ochrona **nie wyłącza hosta**. Czas od ostatniego
-potwierdzonego początku OB biegnie dalej. Powrót OL anuluje odliczanie. Powrót OB
-może wywołać natychmiastowe wyłączenie po drugim potwierdzeniu. Jeżeli podczas
-przerwy zasilanie powróciło i ponownie zanikło, program nie może odróżnić tych
-zdarzeń. Długotrwały brak łączności może doprowadzić do rozładowania baterii.
+Tryb wyłączony blokuje wszystkie automatyczne decyzje, także awaryjne. Przy włączonej ochronie obowiązują poniższe zasady.
+
+| Sytuacja | Decyzja |
+|---|---|
+| Potwierdzone OB i flaga LB, poziom ≤10% lub czas pracy ≤60 s | Zamykanie awaryjne niezależnie od wybranego progu lub trybu AND |
+| Brak stanu po OB przez 60 s | Zamykanie awaryjne, jeśli kolejny odczyt także nie daje stanu. Dotyczy również utraty USB |
+| Brak danych bez wcześniejszego OB | Brak automatycznego wyłączenia |
+| Powrót OL przed ostateczną decyzją | Anulowanie odliczania |
+| Sprzeczne flagi, kalibracja, bypass | Brak decyzji na podstawie takiego odczytu |
+
+Przy powrocie OB czas liczony jest od pierwszego OB, również przez okres braku danych. Powrót zasilania podczas przerwy w komunikacji może być niewidoczny. Ustaw zwykły próg odpowiednio wcześniej, z zapasem na VM, LXC i klientów sieciowych. Progi awaryjne są stałe i mogą nie wystarczyć na zamknięcie obciążonego węzła.
+
+Po ponownej weryfikacji aplikacja próbuje ustawić FSD w lokalnym upsd. Używa osobnego losowego konta pnc_notify z uprawnieniem wyłącznie do FSD. Przy normalnej decyzji czeka do 15 s na wylogowanie klientów NUT, przy awaryjnej pomija oczekiwanie. FSD może zamknąć inne maszyny, a powrót OL nie odwoła tej operacji. Przy braku potwierdzenia FSD host nadal rozpoczyna zamykanie. Sprawdzaj dziennik. Klienci muszą mieć własną ochronę na wypadek utraty serwera. Samo wylogowanie nie potwierdza zakończenia zamykania klienta.
+
+Aplikacja nie tworzy /etc/killpower, nie wysyła poleceń odcięcia wyjścia i blokuje własne wyłączenie przy wykryciu takiego pliku. Nie usuwaj flagi bez ustalenia przyczyny. Nie można zagwarantować zasilania po wyczerpaniu fizycznej baterii. Wyłącz automatyczne odcinanie wyjścia w pozostałych systemach korzystających z UPS.
+
 Restart ochrony zachowuje czas OB w tym samym uruchomieniu systemu. Po restarcie
 hosta czas liczony jest od pierwszego nowego OB. Ochrona nie jest aktywna, dopóki
 pve-guests nie działa. Testuj z odpowiednim zapasem energii.
@@ -72,6 +95,16 @@ pve-guests nie działa. Testuj z odpowiednim zapasem energii.
 - Z katalogu sprawdzonej nowej wersji wykonaj jako root `./manage.sh update`. Zachowuje konfigurację i restartuje usługi aplikacji. Przy skonfigurowanym UPS wymaga potwierdzonego zasilania sieciowego. Przy błędzie wdrożenia podejmuje próbę przywrócenia poprzedniej wersji. Aktualizacje pakietów systemowych obsługuje APT.
 - `./manage.sh password` zmienia hasło i restartuje panel. Logi usług sprawdzisz przez `journalctl -u pnc-web -u pnc-guard -u nut-server`.
 - `./manage.sh uninstall --disable-protection` usuwa panel, ochronę, konto, regułę sudo i hasło administratora. Pozostawia NUT z dostępem sieciowym, maskę nut-monitor oraz dane /var/lib/pnc i /etc/nut. Zaplanuj zastępczą ochronę i wyłącz dostęp klientów, jeśli nie jest potrzebny. Ponowna czysta instalacja wykryje te pozostałości.
+
+## Pełne usunięcie
+
+Tylko dla czystej instalacji wykonanej przez ten instalator, z zapisem własności pakietów. Przywróć zasilanie sieciowe i łączność, wyłącz zależności klientów i zachowaj potrzebne kopie poza hostem. Operacja bezpowrotnie usuwa także konta, certyfikaty serwera, dziennik i lokalny backup.
+
+```bash
+./manage.sh uninstall --disable-protection --purge-nut
+```
+
+Wybierz tę opcję od razu zamiast zwykłej deinstalacji. Skrypt sprawdza własność, nieznane pliki i próbę dpkg, usuwa maskę nut-monitor i zarządzane usługi. Usuwa wyłącznie pakiety nut-server oraz nut-client bez autoremove. Pozostawia biblioteki i narzędzia systemowe. Kończy kontrolą czystej instalacji. Usuń także lokalne zaufanie do CA w przeglądarce. Brak zapisu własności w starszej instalacji blokuje automatyczne czyszczenie pakietów.
 
 ## Testy
 

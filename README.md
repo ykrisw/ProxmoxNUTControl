@@ -1,7 +1,7 @@
-# ProxmoxNUTControl · Preview 1
+# ProxmoxNUTControl · Preview 2
 
 Panel PL/EN dla jednego UPS USB na samodzielnym węźle Proxmox VE.
-Wersja laboratoryjna po przeglądzie Preview 1. Nie instalować na produkcji. [Architektura](ARCHITECTURE.md) · [Raport testów](TEST-REPORT.md)
+Wersja laboratoryjna. Nie instalować na produkcji. [Architektura](ARCHITECTURE.md) · [Raport testów](TEST-REPORT.md)
 
 ## Symulator bez roota
 
@@ -19,7 +19,7 @@ Otwórz na tej samej maszynie `http://127.0.0.1:8099` lub użyj tunelu SSH.
 Hasło administratora ma 12–256 znaków. Brak domyślnego hasła. Zmiana hasła unieważnia wszystkie sesje. Pliki
 symulacji trafiają do .demo. Uruchom tylko jedną kopię. Używaj adresu 127.0.0.1 lub localhost. Panel sprawdza Host i Origin. Ctrl+C kończy demo.
 
-W kreatorze wykryj symulowany sterownik, wybierz QNAP, zostaw lokalny adres,
+W kreatorze wykryj symulowany sterownik, zostaw lokalny adres,
 ustaw 10 sekund i tryb czasowy. Po zapisaniu zasymuluj zanik i powrót
 przed upływem 10 sekund. Powtórz zanik na 15 sekund. W dzienniku powinien
 pojawić się pojedynczy wpis SIM POWER OFF. Symulator nie otwiera portu NUT.
@@ -83,20 +83,38 @@ Aktualizacja zachowuje istniejący certyfikat, także wydany przez poprzedni lok
 
 ## Konfiguracja NUT
 
-1. Podłącz jeden UPS. Użyj wykrywania USB. Jeden rozpoznany wynik wybiera sterownik automatycznie. Przy wielu wynikach sprawdź model i odłącz pozostałe urządzenia. Identyfikator musi zaczynać się literą. QNAP ustawia qnapups.
+1. Podłącz jeden UPS. Użyj wykrywania USB. Jeden rozpoznany wynik wybiera sterownik automatycznie. Przy wielu wynikach sprawdź model i odłącz pozostałe urządzenia. Identyfikator musi zaczynać się literą. Profil QNAP automatycznie dodaje alias qnapups w LAN.
 2. Pozostaw 127.0.0.1 lub wskaż konkretny adres IPv4 interfejsu serwera. Najpierw ogranicz TCP 3493 na zaporze PVE do zaufanych klientów. NUT pozwala na anonimowe odczyty, a protokół w tym profilu nie wymusza TLS. Konta secondary służą do monitorowania, nie mają uprawnień do poleceń UPS. Każdy klient powinien mieć własne konto.
 3. Przy pierwszym zapisie pozostaw ochronę wyłączoną. Sprawdź stan usług, odczyty i logi. Zapis uruchamia enumerację, restart sterowników oraz upsd. Przy błędzie następuje próba przywrócenia poprzedniej konfiguracji. Nie restartuj usług podczas awarii zasilania.
 4. Na komputerze klienckim sprawdź `upsc qnapups@HOST:3493`. W kliencie NUT dla Windows, macOS, Linux lub TrueNAS podaj ten sam identyfikator, host i port. Przykład dla upsmon 2.8 to `MONITOR qnapups@HOST 1 NAZWA HASŁO secondary`. Na QNAP wybierz sieciowy UPS i podaj IP. Wymagania dotyczące kont zależą od firmware. Klientów skonfiguruj do samodzielnej reakcji na OB/LB. Test LOGIN i ograniczenia QuTS hero opisuje [procedura laboratoryjna](LAB-PVE9.md).
 5. Sprawdź zamykanie każdego gościa, ustawienia kolejności i limity czasu PVE oraz obsługę ACPI lub QEMU Guest Agent. Pozostaw rezerwę na wyłączenie gości i hosta. Dopiero wtedy wybierz próg czasowy (5–86400 s), poziom (1–100%), dowolny warunek lub oba. Przy aktywnej awarii zapis lub przywrócenie może skutkować natychmiastowym wyłączeniem.
 
-### QNAP Compatibility
+## Preview 2 i urządzenia
 
-W kroku „Sieć i użytkownicy” włącz **Zgodność z QNAP QuTS hero** tylko dla urządzenia wymagającego tego profilu. Tryb jest domyślnie wyłączony. Ustawia identyfikator `qnapups` i wydziela konto NUT `admin` z rolą `upsmon secondary`. Nazwa konta nie daje praw administracyjnych. Konto nie ma uprawnień PRIMARY, FSD, SET ani INSTCMD i nie służy do logowania do panelu.
+Aktualizację z Preview 1 wykonaj przy zasilaniu sieciowym poleceniem `./manage.sh update` z rozpakowanego katalogu. Istniejące ustawienia, nazwa UPS, konta, hasła i certyfikat pozostają. Adresów klientów nie da się wywnioskować z samych kont. Wprowadź je w zakładce **Urządzenia**. Nie importujemy obcej konfiguracji.
 
-- Podaj hasło wymagane przez konkretny NAS. Aplikacja nie zawiera domyślnego hasła QNAP. Każde konto klienta NUT obsługuje 1–501 znaków (litery ASCII, cyfry, kropka, myślnik i podkreślenie). Limit odpowiada buforowi polecenia PASSWORD w upsmon 2.8.1.
-- Przy kolejnej edycji puste pole zachowuje zapisane hasło QNAP. Wyłączenie trybu i zapis usuwa konto zgodności, pozostawiając identyfikator UPS. Sam wybór nazwy `qnapups` nie włącza profilu. Zwykłe konto o nazwie `admin` nie zostanie automatycznie przejęte.
-- Krótkie hasło jest słabsze. Ogranicz dostęp do TCP 3493 zaporą do adresów wymaganych klientów. HTTPS panelu nie szyfruje połączenia NUT. Nie używaj hasła administratora panelu ani NAS.
-- Sprawdź logowanie poleceniem `python3 verify_qnap.py IP_NAS` według [instrukcji laboratoryjnej](LAB-PVE9.md).
+Kreator pojawia się przy pierwszym uruchomieniu bez zapisanej konfiguracji. Później w zakładce **UPS** zmienisz sterownik, skan USB i własną nazwę. **Ustawienia** zawierają adres nasłuchu i konta. **Ochrona Proxmox** dotyczy tylko lokalnego hosta. **Historia** pokazuje ostatnie zdarzenia aplikacji. **Diagnostyka** zawiera identyfikatory, usługi, parametry NUT, dziennik, restart i kopię ustawień.
+
+1. Przed włączeniem LAN ogranicz na zaporze TCP 3493 do uprawnionych adresów. W Ustawieniach zamień 127.0.0.1 na IPv4 interfejsu LAN. Lista urządzeń nie zastępuje zapory. NUT pozwala na odczyt anonimowy. Usługa aliasów nie oferuje STARTTLS. Dane klientów mogą być przesyłane jawnym tekstem. Używaj odseparowanej zaufanej sieci. HTTPS panelu działa osobno.
+2. Dodaj nazwę, stały adres IPv4 widoczny dla serwera i system klienta. Obsługiwane są 64 adresy i 32 ręcznie ustawione konta. Urządzenia za jednym adresem NAT są nierozróżnialne. Własny użytkownik z hasłem tworzy konto secondary. Nazwa istniejącego konta z pustym hasłem wiąże je z urządzeniem. Usunięcie urządzenia usuwa utworzone dla niego konto, a wcześniej istniejące pozostawia. Puste pola dla odczytu anonimowego pozostaw bez zmian.
+3. Zapisy powodują restart NUT. Sprawdź ponowne połączenie klientów. Po rozwinięciu wiersza zobaczysz identyfikator, metodę i czas od komunikacji. Proxmox pojawia się automatycznie. Zielony status oznacza potwierdzenie połączenia NUT w ostatnich 00:00:30, w tym aktywną sesję LOGIN lub krótkie odpytanie. Czerwony oznacza brak potwierdzenia. Wolniejszy klient może okresowo być czerwony. Kolor nie steruje wyłączeniem i nie dowodzi gotowości klienta do zamknięcia.
+4. Dla każdego klienta skonfiguruj jego własne reguły zamykania. NUT secondary może zareagować na FSD, a klient tylko odczytujący dane może pominąć powiadomienie. Nie polegaj wyłącznie na FSD.
+
+### Profile
+
+| System | Zachowanie Preview 2 |
+|---|---|
+| QNAP QTS i QuTS hero | Dodanie urządzenia udostępnia `qnapups`. Odczyt bez LOGIN jest możliwy. Nie ma domyślnego hasła QNAP. Jeżeli konkretne oprogramowanie wymaga `admin`, użyj istniejącego konta albo dodaj je z właściwym hasłem w Ustawieniach. Brak zmiennej `ups.test.result` pozostaje widoczny jako brak obsługi. |
+| Synology DSM | Alias `ups`. Dla aktywnego profilu LAN, jeśli nie ma własnego konta upsmon ani monuser, powstaje wyłącznie secondary `upsmon` ze znanym hasłem zgodności `secret`. Usługa LAN dopuszcza ten login i wariant `monuser` wyłącznie z adresów DSM. Po usunięciu ostatniego DSM konto automatyczne znika. Ręcznie zdefiniowane konta mają pierwszeństwo i własne hasła. |
+| TrueNAS SCALE i CORE | Własna nazwa UPS, tryb secondary, wymagane konto. |
+| Linux i macOS | Dla klienta upsmon użyj `MONITOR NAZWA@IP 1 LOGIN HASŁO secondary`. Dla upsc wystarczy adres i nazwa. |
+| Windows | Ustaw nazwę UPS i adres serwera w kliencie zgodnym z protokołem NUT, np. WinNUT. |
+| Home Assistant | Integracja NUT do odczytu. Profil nie udostępnia poleceń i nie wymaga tworzenia konta do odczytów. |
+| Inny system | Własna nazwa UPS i opcjonalne konto secondary. |
+
+Hasła wszystkich klientów mają 1–501 znaków ASCII z zestawu A–Z, a–z, 0–9, kropka, myślnik i podkreślenie. Używaj unikalnych długich haseł, jeśli pozwala na to klient. Nie używaj hasła panelu ani NAS.
+
+Podstawy profili obejmują [dokumentację upsmon](https://networkupstools.org/docs/man/upsmon.conf.html), [szablon TrueNAS](https://github.com/truenas/middleware/blob/master/src/middlewared/middlewared/etc_files/local/nut/upsmon.conf.mako), [Home Assistant](https://www.home-assistant.io/integrations/nut/) i [WinNUT](https://github.com/nutdotnet/WinNUT-Client#synology-nas). Opis WinNUT dotyczy NAS w roli serwera. Nie stanowi potwierdzenia wymagań każdej wersji klienta NAS. Profile DSM, QTS i różne wersje firmware wymagają sprawdzenia sprzętowego. Zakres prób opisują [raport](TEST-REPORT.md) i [procedura PVE](LAB-PVE9.md).
 
 ## Utrata łączności i restart
 
@@ -125,7 +143,7 @@ pve-guests nie działa. Testuj z odpowiednim zapasem energii.
 - Diagnostyka udostępnia restart NUT i jedną lokalną kopię ustawień (w tym haseł NUT) w /var/lib/pnc/backup.json. Kolejna kopia ją zastępuje. Przywracanie ponownie waliduje i stosuje ustawienia. Kopia nie zawiera hasła administratora ani dziennika. Pliki konfiguracyjne zawierają jawne sekrety, chroń również kopie dysku.
 - Z katalogu sprawdzonej nowej wersji wykonaj jako root `./manage.sh update`. Zachowuje konfigurację i restartuje usługi aplikacji. Przy skonfigurowanym UPS wymaga potwierdzonego zasilania sieciowego. Przy błędzie wdrożenia podejmuje próbę przywrócenia poprzedniej wersji. Aktualizacje pakietów systemowych obsługuje APT.
 - `./manage.sh password` zmienia hasło i restartuje panel. Logi usług sprawdzisz przez `journalctl -u pnc-web -u pnc-guard -u nut-server`.
-- `./manage.sh uninstall --disable-protection` usuwa panel, ochronę, konto, regułę sudo i hasło administratora. Pozostawia NUT z dostępem sieciowym, maskę nut-monitor oraz dane /var/lib/pnc i /etc/nut. Zaplanuj zastępczą ochronę i wyłącz dostęp klientów, jeśli nie jest potrzebny. Ponowna czysta instalacja wykryje te pozostałości.
+- `./manage.sh uninstall --disable-protection` usuwa panel, ochronę, konto, regułę sudo i hasło administratora. Po usunięciu usługi aliasów klienci muszą używać podstawowej nazwy UPS. Pozostawia NUT z dostępem sieciowym, maskę nut-monitor oraz dane /var/lib/pnc i /etc/nut. Zaplanuj zastępczą ochronę i wyłącz dostęp klientów, jeśli nie jest potrzebny. Ponowna czysta instalacja wykryje te pozostałości.
 
 ## Pełne usunięcie
 

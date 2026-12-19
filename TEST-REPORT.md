@@ -1,3 +1,20 @@
+# Preview 2 względem b27c334
+
+## Wyniki z archiwum
+
+- Python unittest 81/81 bez pominięć. Walidacja urządzeń i kont, wszystkie profile, kolizje, przywracanie, gotowość aliasów, wsteczna zgodność konfiguracji, testy HTTPS, sesje i dotychczasowe polityki zasilania. Syntetyczne znaczniki 30 urządzeń potwierdziły status przy 29,999 s, rozłączenie przy 30 s i powrót pojedynczego klienta.
+- Test instalatora w izolowanym katalogu, z atrapami PVE, APT i usług. Wznowienie, aktualizacja ze starszym układem plików, rollback oraz obie ścieżki deinstalacji przeszły. ShellCheck, node --check i git diff --check przeszły.
+- Rzeczywisty NUT 2.8.1 na loopback, jeden symulowany sterownik dummy-ups oraz upsd, upsc i klienci TCP. Potwierdzono nazwę bazową qnapups oraz aliasy ups i custom, pełne odczyty LIST VAR i GET VAR, OB 42%, odłączenie sterownika, OL 55% po ponownym połączeniu i FSD dla wszystkich trzech nazw. Próby nie sterowały sprzętem. Test startu czeka na faktyczne pojawienie się pomiaru, ponieważ przy równoległym obciążeniu sam start procesu nie gwarantował gotowych danych.
+- 21 równoczesnych krótkich odczytów z różnych adresów loopback, oddzielny odczyt bez LOGIN, secondary przez alias, wspólny NUMLOGINS oraz mapowanie LIST CLIENT przeszły. Sprawdzono blokady operacji sterujących i dostępu LAN do pnc_notify, poprawne i błędne hasła klientów oraz długości od 1 do 501. FSD zlecało konto lokalne w izolowanym teście.
+
+## Firefox i granice potwierdzenia
+
+- Firefox 153.5.1 headless, Gunicorn, HTTPS z weryfikacją TLS w osobnym profilu, przy wyłączonej izolacji procesu treści przeglądarki w środowisku testowym. Symulowane odczyty i lista. Przeszły pierwsza konfiguracja, siedem zakładek, widok 22 wierszy przy 390 px i ponowne otwarcie przy 1280 px, PL/EN, motyw, edycja, dodanie i usunięcie urządzenia, profile QNAP i DSM, TrueNAS SCALE z jednoznakowym hasłem, skan, bezpośrednia zmiana czasu, historia, diagnostyka, odtworzenie sesji i wylogowanie.
+- Nie uruchamiano jednostek na rzeczywistym PVE. Systemowa walidacja systemd-analyze wymagała niedostępnego zapisu w /run/systemd. Proces obsługi NUT sprawdzono bezpośrednio w Pythonie. Przed użyciem wymagane są próby startu jednostki pnc-link po restarcie PVE i weryfikacja połączeń z fizycznej sieci LAN.
+- Brak nowych prób sprzętowych lub testu rzeczywistego zamykania. Nie uzyskano dostępu do stron producentów QNAP i Synology (HTTP 403). Materiały klientów i wyniki wcześniejszego laboratorium nie potwierdzają konkretnego firmware w roli klienta Preview 2. Szczegóły profili i ograniczeń w README.md oraz LAB-PVE9.md.
+
+Poniżej zachowano wyniki historyczne.
+
 # Preview 1 względem f9ed225
 
 - Rozpakowane archiwum robocze przeszło 71/71 testów unittest bez pominięć. Sprawdzono granice haseł, konfiguracje USB i ich walidację, odczyt brakujących etykiet z testowego sysfs, rollback, HTTPS, polityki ochrony oraz sesje po upływie czasu, wylogowaniu i zmianie hasła.

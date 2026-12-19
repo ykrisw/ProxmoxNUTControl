@@ -98,15 +98,29 @@ function translate() {
 }
 function showStep(){
   fields.forEach((f,i)=>f.hidden=i!==step)
-  $('back').hidden=step===0
-  put('next',t(step===2?'Zastosuj|Apply':'Dalej →|Next →'))
+  $('back').hidden=step===0||!!snapshot?.configured
+  put('configTitle',snapshot?.configured?document.querySelector('nav .active')?.textContent:t('Pierwsza konfiguracja|Initial setup'))
+  put('next',t(snapshot?.configured||step===2?'Zastosuj|Apply':'Dalej →|Next →'))
   const config={mode:$('mode').value,seconds:timeout(),level:$('level').value}
-  const qnap=$('qnapCompat').checked?'\nQNAP · admin · secondary':snapshot?.config.qnap_compat?t('\nKonto QNAP admin zostanie usunięte.|\nThe QNAP admin account will be removed.'):''
-  put('summary',[$('ups').value,$('driver').value,$('listen').value+':3493'].join(' · ')+'\n'+(rule(config)||t('Ochrona wyłączona|Protection disabled'))+qnap)
+  put('summary',[$('ups').value,$('driver').value,$('listen').value+':3493'].join(' · ')+'\n'+(rule(config)||t('Ochrona wyłączona|Protection disabled')))
 }
+const sections=['hardware','settings','protection']
+let current='home',editing=''
 function page(id){
+  if(snapshot&&!snapshot.configured&&id!=='tools')id='setup'
+  if(id!=='devices'){$('editor').hidden=true;$('clientPassword').value=''}
+  current=id
+  const index=sections.indexOf(id)
+  if(index>=0 && snapshot){
+    scan=null
+    put('found','')
+    load(snapshot.config)
+    step=index
+  }
+  if(index>=0||id==='setup')id='config'
   document.querySelectorAll('section').forEach(s=>s.hidden=s.id!==id)
-  tabs.forEach(b=>b.classList.toggle('active',b.dataset.page===id))
+  tabs.forEach(b=>b.classList.toggle('active',b.dataset.page===current))
+  showStep()
 }
 tabs.forEach(b=>b.onclick=()=>page(b.dataset.page))
 $('lang').onclick=()=>{en=!en;translate()}
@@ -120,34 +134,24 @@ function account(name=''){
   user.readOnly=!!name
   pwd.required=!name
   localizeAccount(row)
+  remove.disabled=!!snapshot?.config.devices?.some(d=>d.user===name&&name)
   remove.onclick=()=>row.remove()
   $('accounts').append(row)
 }
 $('add').onclick=()=>account()
-function syncQnap(){
-  const enabled=$('qnapCompat').checked
-  $('qnapFields').hidden=!enabled
-  $('ups').readOnly=enabled
-  if(enabled)$('ups').value='qnapups'
-  else $('qnapPassword').value=''
-  showStep()
-}
-$('qnapCompat').onchange=syncQnap
 function load(c){
   for(const key of ['driver','listen','level','mode']) $(key).value=c[key]
   duration(c.seconds).split(':').forEach((part,i)=>$(timeFields[i]).value=part)
   $('ups').value=c.name
   $('accounts').replaceChildren()
-  $('qnapCompat').checked=c.qnap_compat===true
-  $('qnapPassword').value=''
-  syncQnap()
-  c.users.filter(name=>!c.qnap_compat||name!=='admin').forEach(account)
+  c.users.forEach(account)
   initialized=true
   step=0
   showStep()
 }
 const events={
   ROLLBACK:'Przywrócono poprzednie pliki konfiguracji|Previous configuration files restored',
+  DEVICE:'Zmieniono listę urządzeń|Device list updated',
   SAVE:'Zapisano konfigurację|Configuration saved',
   BACKUP:'Utworzono kopię konfiguracji|Configuration backed up',
   RESTORE:'Przywrócono konfigurację z kopii|Configuration restored from backup',
@@ -224,6 +228,7 @@ function protection(){
 function diagnostics(s){
   const states={active:'aktywna|active',inactive:'nieaktywna|inactive',failed:'awaria|failed',activating:'uruchamianie|starting',deactivating:'zatrzymywanie|stopping',reloading:'przeładowywanie|reloading'}
   const lines=Object.entries(s.services).map(([name,state])=>name+': '+t(states[state]||'stan nieznany|unknown state'))
+  lines.push(t('Identyfikatory NUT: |NUT identifiers: ')+(s.aliases||[s.config.name]).join(', '))
   if(s.guard){
     const sources={battery:'bateria|battery',mains:'sieć|mains',unknown:'nieznane|unknown'}
     lines.push(t('Źródło zasilania: |Power source: ')+t(sources[s.guard.source]||sources.unknown))
@@ -260,6 +265,8 @@ function renderStatus(){
   $('fill').classList.toggle('ob',s.guard?.source==='battery')
   for(const [key,unit] of [['input.voltage',' V'],['ups.load','%']])put(key,v[key]!=null?v[key]+unit:'—')
   put('battery.runtime',duration(v['battery.runtime']))
+  renderDevices(s)
+  put('timeline',s.events.map(historyLine).filter(Boolean).reverse().join('\n')||t('Brak zdarzeń|No events'))
   put('recent',s.events.map(historyLine).filter(Boolean).slice(-4).reverse().join('\n')||t('Brak zdarzeń|No events'))
   diagnostics(s)
   $('restore').disabled=!s.backup
@@ -282,13 +289,18 @@ async function refresh(){
   }
   if(statusError && statusError===notice)message()
   statusError=''
-  if(!initialized)load(s.config)
+  if(!initialized){
+    load(s.config)
+    tabs.forEach(b=>b.hidden=!s.configured&&!['tools','home'].includes(b.dataset.page))
+    page(s.configured?current:'setup')
+  }
   receivedAt=Date.now()
   renderStatus()
 }
 async function change(action,data){
   if(busy)return
   const questions={
+    device:'Zastosować zmiany i ponownie uruchomić NUT?|Apply changes and restart NUT?',
     save:'Zastosować konfigurację? Zmiana reguły może uruchomić wyłączanie hosta.|Apply configuration? Changing the rule may trigger host shutdown.',
     restore:'Przywrócić konfigurację z kopii? Może to uruchomić wyłączanie hosta.|Restore the backup? This may trigger host shutdown.',
     backup:'Utworzyć kopię i zastąpić poprzednią, jeśli istnieje?|Create a backup and replace any previous copy?',
@@ -303,7 +315,12 @@ async function change(action,data){
   busy=false
   if(ok){
     message('')
-    if(['save','restore'].includes(action)){scan=null;put('found','');initialized=false;page('home')}
+    if(['save','device','restore'].includes(action)){
+      scan=null;put('found','');initialized=false
+      $('editor').hidden=true
+      $('clientPassword').value=''
+      current=action==='device'?'devices':'home'
+    }
     await refresh()
   }
 }
@@ -364,10 +381,18 @@ async function openPanel(value){
   page('home')
   await refresh()
   setInterval(refresh,5000)
-  setInterval(protection,1000)
+  setInterval(()=>{
+    protection()
+    for(const node of document.querySelectorAll('summary .online')){
+      if(Date.now()>=Number(node.dataset.until)){
+        node.className='offline'
+        node.textContent=t('Rozłączono|Disconnected')
+      }
+    }
+  },1000)
 }
 $('logout').onclick=async()=>{if(await api('logout'))await forget()}
-$('qnap').onclick=()=>$('ups').value='qnapups'
+
 $('scan').onclick=async()=>{
   message()
   scan=null
@@ -396,21 +421,93 @@ $('wizard').onsubmit=e=>{
     seen.add(key)
     users[user.value]=pwd.value
   }
-  const qnap_compat=$('qnapCompat').checked
-  if(step>0 && qnap_compat){
-    if(seen.has('admin'))return message('Nazwa admin jest już zajęta. Usuń konflikt przed włączeniem zgodności z QNAP.|The admin username is already taken. Resolve the conflict before enabling QNAP compatibility.')
-    const password=$('qnapPassword').value
-    if((password||!snapshot?.config.qnap_compat) && !/^[A-Za-z0-9_.-]{1,501}$/.test(password))
-      return message('Podaj hasło QNAP złożone z 1–501 dozwolonych znaków.|Enter a QNAP password of 1–501 allowed characters.')
-    users.admin=password
-  }
-  if(step<2){step++;showStep();return}
+  if(!snapshot?.configured && step<2){step++;showStep();return}
   if(timeFields.some(key=>!$(key).validity.valid)||timeout()<5||timeout()>86400)return message('Ustaw czas od 00:00:05 do 24:00:00. Minuty i sekundy muszą mieścić się w zakresie 0–59.|Set a duration from 00:00:05 to 24:00:00. Minutes and seconds must be between 0 and 59.')
   if(!$('level').validity.valid)return message('Ustaw próg baterii od 1% do 100%.|Set the battery threshold from 1% to 100%.')
   const usb=scan?.devices.length===1 && scan.devices[0].driver===$('driver').value?scan.devices[0]:undefined
-  change('save',{usb,qnap_compat,name:$('ups').value,driver:$('driver').value,listen:$('listen').value,users,mode:$('mode').value,seconds:timeout(),level:+$('level').value})
+  change('save',{usb,qnap_compat:false,name:$('ups').value,driver:$('driver').value,listen:$('listen').value,users,mode:$('mode').value,seconds:timeout(),level:+$('level').value})
 }
 for(const action of ['backup','restore','restart'])$(action).onclick=()=>change(action)
 for(const id of ['ob','ol'])if($(id))$(id).onclick=()=>!$('soc').value||!$('soc').validity.valid?message('Ustaw poziom baterii od 0% do 100%.|Set the battery level from 0% to 100%.'):change('simulate',{status:id.toUpperCase(),charge:$('soc').value})
+const localIP=()=>snapshot.host||location.hostname
+const systemLabel=os=>os==='Other'?t('Inny system|Other'):os
+const qnap=os=>os.startsWith('QNAP ')
+const alias=os=>qnap(os)?'qnapups':os==='Synology DSM'?'ups':snapshot.config.name
+function profile(){
+  const os=$('os').value
+  const fixed=qnap(os)||os==='Synology DSM'
+  $('credentials').hidden=fixed
+  $('username').required=os.startsWith('TrueNAS')
+  const hint=qnap(os)?'Odczyt QNAP. Jeżeli firmware wymaga konta admin, ustaw je w Ustawieniach.|QNAP polling. If firmware requires admin, configure that account in Settings.':
+    fixed?'Profil DSM · upsmon · tylko secondary. Ogranicz port 3493 na zaporze.|DSM profile · upsmon · secondary only. Restrict port 3493 at the firewall.':
+    os.startsWith('TrueNAS')?'Wymagane konto secondary.|A secondary account is required.':
+    'Dla samego odczytu pozostaw oba pola puste.|For read-only polling leave both fields empty.'
+  put('profile',alias(os)+'@'+snapshot.config.listen+':3493 · '+t(hint)+(fixed?'':' '+t('Puste hasło zachowuje istniejące konto. Nowe hasło 1–501 znaków A–Z, a–z, 0–9, _, . lub -.|Blank password keeps an existing account. New password 1–501 characters A–Z, a–z, 0–9, _, . or -.')))
+}
+function editor(d={}){
+  editing=d.ip||''
+  $('clientName').value=d.name||''
+  $('clientIP').value=editing
+  $('os').value=d.os||'Linux'
+  $('username').value=d.user||''
+  $('clientPassword').value=''
+  $('deleteDevice').hidden=!editing
+  $('editor').hidden=false
+  profile()
+  $('clientName').focus()
+}
+$('manageDevices').onclick=()=>page('devices')
+$('os').onchange=profile
+$('newDevice').onclick=()=>editor()
+$('cancelDevice').onclick=()=>{$('editor').hidden=true;$('clientPassword').value=''}
+$('editor').onsubmit=e=>{
+  e.preventDefault()
+  const ip=$('clientIP').value.trim()
+  if(ip===localIP()||snapshot.config.devices?.some(d=>d.ip===ip&&ip!==editing))
+    return message('Adres IP jest już używany.|This IP address is already in use.')
+  const fixed=$('credentials').hidden
+  change('device',{old:editing,name:$('clientName').value.trim(),ip,os:$('os').value,user:fixed?'':$('username').value.trim(),password:fixed?'':$('clientPassword').value})
+}
+$('deleteDevice').onclick=()=>change('device',{old:editing})
+function renderDevices(s){
+  if(!$('editor').hidden)profile()
+  $('networkHint').hidden=s.config.listen!=='127.0.0.1'
+  const host={name:'Proxmox',ip:localIP(),os:'Proxmox VE',local:true}
+  for(const id of ['overviewList','inventory']){
+    const list=$(id)
+    const open=new Set(Array.from(list.querySelectorAll('details[open]'),n=>n.dataset.ip))
+    const fragment=document.createDocumentFragment()
+    for(const d of [host,...(s.config.devices||[])]){
+      const info=d.local?s.local:s.signals?.[d.ip]
+      const connected=!!info?.connected
+      const row=document.createElement('details')
+      row.dataset.ip=d.ip
+      row.open=open.has(d.ip)
+      const top=document.createElement('summary')
+      for(const value of [d.name,systemLabel(d.os),d.ip,connected?t('Połączono|Connected'):t('Rozłączono|Disconnected')]){
+        const part=document.createElement('span')
+        part.textContent=value
+        top.append(part)
+      }
+      if(connected)top.lastChild.dataset.until=receivedAt+(30-info.age)*1000
+      top.lastChild.className=connected?'online':'offline'
+      const more=document.createElement('div')
+      more.className='row'
+      const text=document.createElement('p')
+      text.textContent=[d.local?s.config.name:alias(d.os),d.user,info?.method,info?t('Od ostatniej komunikacji |Last communication ')+duration(info.age):t('Brak potwierdzenia|No confirmation')].filter(Boolean).join(' · ')
+      more.append(text)
+      if(!d.local){
+        const edit=document.createElement('button')
+        edit.textContent=t('Edytuj|Edit')
+        edit.onclick=()=>{page('devices');editor(d)}
+        more.append(edit)
+      }
+      row.append(top,more)
+      fragment.append(row)
+    }
+    list.replaceChildren(fragment)
+  }
+}
+
 translate()
 resume()

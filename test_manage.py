@@ -24,7 +24,7 @@ class Installer(unittest.TestCase):
             "var/lib",
         ]:
             (r / name).mkdir(parents=True, exist_ok=True)
-        for name in ["app.py", "control.py", "lan.py"]:
+        for name in ["app.py", "control.py", "lan.py", "bridge.py"]:
             shutil.copy(name, r / name)
         for name in ["static", "templates", "systemd"]:
             shutil.copytree(name, r / name)
@@ -148,6 +148,22 @@ esac
         self.assertFalse((self.root / "etc/sudoers.d/pnc").exists())
         self.assertFalse((self.root / "var/lib/pnc/owned").exists())
         self.assertTrue((self.root / "var/lib/pnc").exists())
+
+    def test_upgrade_from_preview1(self):
+        self.install()
+        unit = self.root / "etc/systemd/system/pnc-link.service"
+        bridge = self.root / "opt/pnc/bridge.py"
+        unit.unlink()
+        bridge.unlink()
+        cfg = self.root / "var/lib/pnc/config.json"
+        cfg.write_text('{"name":"legacy"}')
+        self.invoke("update")
+        self.assertTrue(unit.exists() and bridge.exists())
+        self.assertEqual(cfg.read_text(), '{"name":"legacy"}')
+        (cfg.parent / "routes").write_text("{}")
+        self.invoke("uninstall", "--disable-protection")
+        self.assertFalse(unit.exists())
+        self.assertIn("systemctl restart", (self.root / "ops").read_text())
 
     def test_purge_reinstall(self):
         self.install()

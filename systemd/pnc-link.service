@@ -1,0 +1,24 @@
+[Unit]
+Description=ProxmoxNUTControl LAN aliases and client monitoring
+After=network-online.target pnc-recover.service nut-server.service
+Wants=network-online.target
+ConditionPathExists=/var/lib/pnc/routes
+
+[Service]
+DynamicUser=yes
+RuntimeDirectory=pnc-link
+RuntimeDirectoryMode=0700
+LoadCredential=routes:/var/lib/pnc/routes
+ExecStart=/usr/bin/python3 -I /opt/pnc/bridge.py
+Restart=always
+RestartSec=3
+PrivateTmp=yes
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+RestrictAddressFamilies=AF_INET AF_UNIX
+LimitCORE=0
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

@@ -4,7 +4,7 @@ from collections import deque
 from pathlib import Path
 from flask import Flask, request, render_template, abort
 from werkzeug.security import check_password_hash, generate_password_hash
-from control import Control, DRIVERS, rpc
+from control import Control, DRIVERS, SYSTEMS, rpc
 
 app = Flask(__name__)
 app.config["TRUSTED_HOSTS"] = ["127.0.0.1", "localhost", "[::1]"]
@@ -57,7 +57,9 @@ def secure(r):
 
 @app.get("/")
 def index():
-    return render_template("index.html", demo=not live, drivers=DRIVERS)
+    return render_template(
+        "index.html", demo=not live, drivers=DRIVERS, systems=SYSTEMS
+    )
 
 
 @app.post("/api/<action>")
@@ -124,6 +126,8 @@ def api(action):
             check=True,
         )
         response = json.loads(result.stdout)
+        if action == "status" and "config" in response:
+            response["host"] = os.getenv("PNC_IP", request.host.split(":")[0])
         return response, 400 if "error" in response else 200
     except subprocess.TimeoutExpired:
         return {"error": "timeout"}, 504

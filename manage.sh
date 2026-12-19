@@ -9,7 +9,7 @@ state=/var/lib/pnc
 admin=/etc/pnc/admin
 units=/etc/systemd/system
 rule=/etc/sudoers.d/pnc
-services=(pnc-web.service pnc-guard.service pnc-recover.service pnc-repair.service)
+services=(pnc-web.service pnc-guard.service pnc-recover.service pnc-repair.service pnc-link.service)
 network=nut-server.service.d/pnc-network.conf
 driver=nut-driver@.service.d/pnc-driver.conf
 assets=("${services[@]}" "$network" "$driver")
@@ -20,10 +20,10 @@ platform(){
   [[ ! -e /etc/killpower && ! -L /etc/killpower ]] || fail "Unsafe NUT powerdown flag"
   [[ ! -e /etc/pve/corosync.conf ]] || fail 'Standalone nodes only'
   systemctl is-active --quiet pve-guests || fail 'pve-guests is inactive'
-  for path in app.py control.py lan.py templates/index.html static/{app.js,style.css} systemd/pnc-{network,driver}.conf systemd/pnc-{guard,web,recover,repair}.service; do
+  for path in app.py control.py lan.py bridge.py templates/index.html static/{app.js,style.css} systemd/pnc-{network,driver}.conf systemd/pnc-{guard,web,recover,repair,link}.service; do
     [[ -s $path ]] || fail "Missing $path"
   done
-  /usr/bin/python3 -I -c 'import ast,pathlib; [ast.parse(pathlib.Path(f).read_text()) for f in ("app.py","control.py")]'
+  /usr/bin/python3 -I -c 'import ast,pathlib; [ast.parse(pathlib.Path(f).read_text()) for f in ("app.py","control.py","bridge.py")]'
 }
 resume_check(){
   local path line account ports
@@ -60,7 +60,7 @@ conflict(){
   for package in nut nut-server nut-client; do
     if [[ $(dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null || true) == installed ]]; then return 0; fi
   done
-  for unit in nut-monitor nut-server nut-driver-enumerator pnc-web pnc-guard pnc-recover pnc-repair; do
+  for unit in nut-monitor nut-server nut-driver-enumerator pnc-web pnc-guard pnc-recover pnc-repair pnc-link; do
     [[ $(systemctl show "$unit.service" -p LoadState --value) == not-found ]] || return 0
   done
   for unit in "$units"/nut-driver@*.service.d "$units"/nut-driver.target.wants/nut-driver@*.service "$units"/nut-monitor.service; do
@@ -76,10 +76,10 @@ password(){
 }
 deploy(){
   install -d -m755 "$base"/{templates,static}
-  install -m644 app.py control.py lan.py "$base/"
+  install -m644 app.py control.py lan.py bridge.py "$base/"
   install -m644 templates/index.html "$base/templates/"
   install -m644 static/{app.js,style.css} "$base/static/"
-  install -m644 systemd/pnc-{web,guard,recover,repair}.service "$units/"
+  install -m644 systemd/pnc-{web,guard,recover,repair,link}.service "$units/"
   install -D -m644 systemd/pnc-network.conf "$units/$network"
   install -D -m644 systemd/pnc-driver.conf "$units/$driver"
   local policy='pnc ALL=(root) NOPASSWD: /usr/bin/python3 -I /opt/pnc/control.py rpc'
@@ -87,7 +87,7 @@ deploy(){
   echo "$policy" | install -m440 /dev/stdin "$rule.tmp"
   mv -f "$rule.tmp" "$rule"
   systemctl daemon-reload
-  systemctl enable pnc-recover.service
+  systemctl enable pnc-recover.service pnc-link.service
 }
 ready(){
   local attempt
@@ -118,6 +118,7 @@ rollback(){
     fi
   done
   systemctl daemon-reload
+  if [[ -f $state/routes ]]; then systemctl restart pnc-link; fi
   systemctl restart pnc-guard pnc-web
   exit 1
 }
@@ -164,7 +165,7 @@ case ${1:-} in
     resume_check
   else
     if conflict; then fail 'NUT, service or port conflict. No migration or overwrite.'; fi
-    for path in "$units/$network" "$units/$driver" "$base" "$state" /var/lib/pnc-sessions /etc/pnc "$rule" "$units"/pnc-{web,guard,recover,repair}.service; do
+    for path in "$units/$network" "$units/$driver" "$base" "$state" /var/lib/pnc-sessions /etc/pnc "$rule" "$units"/pnc-{web,guard,recover,repair,link}.service; do
       [[ ! -e $path && ! -L $path ]] || fail "Conflict: $path"
     done
     if getent passwd pnc >/dev/null || getent group pnc >/dev/null; then fail 'Account conflict'; fi
@@ -247,6 +248,7 @@ case ${1:-} in
       systemctl stop pnc-web
       /usr/bin/python3 -I control.py preflight
       deploy
+      if [[ -f $state/routes ]]; then systemctl restart pnc-link; fi
       systemctl restart pnc-guard pnc-web
       ready
       trap - ERR
@@ -260,12 +262,19 @@ case ${1:-} in
       if [[ ${3:-} == --purge-nut ]]; then purge_check; fi
       systemctl stop pnc-web
       /usr/bin/python3 -I control.py preflight || { systemctl start pnc-web; fail 'Confirm mains power and UPS connectivity before uninstall'; }
+      if [[ -f $units/pnc-link.service ]]; then
+        systemctl disable --now pnc-link
+        if [[ -f $state/routes && ${3:-} != --purge-nut ]]; then
+          /usr/bin/python3 -I control.py direct
+          systemctl restart nut-server
+        fi
+      fi
       systemctl disable --now pnc-web pnc-guard
       systemctl clean --what=state pnc-web
       systemctl stop pnc-repair.service pnc-recover.service
       if [[ ${3:-} == --purge-nut ]]; then purge_nut; fi
       if [[ -f $units/pnc-recover.service ]]; then systemctl disable pnc-recover; fi
-      rm -f "$units/$network" "$units/$driver" "$rule" "$units"/pnc-{web,guard,recover,repair}.service "$admin" "$state/owned"
+      rm -f "$units/$network" "$units/$driver" "$rule" "$units"/pnc-{web,guard,recover,repair,link}.service "$admin" "$state/owned"
       rmdir "$units/nut-driver@.service.d" "$units/nut-server.service.d" 2>/dev/null || true
       rm -f /etc/pnc/{server.crt,server.key,lan.env,ca.crt}
       rmdir /etc/pnc

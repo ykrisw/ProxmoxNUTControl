@@ -27,9 +27,141 @@ def check(ok):
         raise ValueError("invalid")
 
 
+SYSTEMS = (
+    "QNAP QTS",
+    "QNAP QuTS hero",
+    "Synology DSM",
+    "TrueNAS SCALE",
+    "TrueNAS CORE",
+    "Windows",
+    "macOS",
+    "Linux",
+    "Home Assistant",
+    "Other",
+)
+FIXED = SYSTEMS[:3]
+
+
+def routes(c):
+    devices = c.get("devices", [])
+    if not devices or c["listen"] == "127.0.0.1":
+        return None
+    names = [c["name"]]
+    dsm = []
+    for d in devices:
+        if d["os"] == FIXED[2]:
+            dsm.append(d["ip"])
+            names.append("ups")
+        elif d["os"] in FIXED[:2]:
+            names.append("qnapups")
+    return dict(
+        listen=c["listen"],
+        names=list(dict.fromkeys(names)),
+        ips=[d["ip"] for d in devices],
+        dsm=dsm if not {"monuser", "upsmon"}.intersection(c["users"]) else [],
+    )
+
+
+def validate_devices(c):
+    devices = c.get("devices", [])
+    check(isinstance(devices, list) and len(devices) <= 64)
+    addresses = {c["listen"]}
+    for d in devices:
+        check(isinstance(d, dict) and d.keys() == {"name", "os", "ip", "user", "owned"})
+        check(all(isinstance(d[k], str) for k in ("name", "ip", "os", "user")))
+        check(
+            0 < len(d["name"]) <= 64 and d["name"].strip() and d["name"].isprintable()
+        )
+        check(d["os"] in SYSTEMS and type(d["owned"]) is bool)
+        ip = ipaddress.IPv4Address(d["ip"])
+        check(
+            not (
+                ip.is_loopback
+                or ip.is_multicast
+                or ip.is_reserved
+                or d["ip"].startswith("0.")
+            )
+            and d["ip"] not in addresses
+        )
+        addresses.add(d["ip"])
+        check(not d["user"] or d["user"] in c["users"])
+        check(not d["owned"] or d["user"])
+        if d["os"] in FIXED:
+            check(not d["user"])
+        if d["os"] in SYSTEMS[3:5]:
+            check(d["user"])
+        if d["os"] == FIXED[2]:
+            check(
+                all(
+                    u.lower() not in ("monuser", "upsmon") or u == u.lower()
+                    for u in c["users"]
+                )
+            )
+
+
+def edit_device(c, data):
+    check(
+        isinstance(data, dict)
+        and set(data) in ({"old"}, {"old", "name", "ip", "os", "user", "password"})
+    )
+    check(all(isinstance(v, str) for v in data.values()))
+    devices = list(c.get("devices", []))
+    users = c["users"].copy()
+    old = next((d for d in devices if d["ip"] == data["old"]), None)
+    check(bool(old) == bool(data["old"]))
+    if old:
+        devices.remove(old)
+    if len(data) > 1:
+        d = {k: data[k] for k in ("ip", "os", "name", "user")}
+        user = d["user"]
+        secret = data["password"]
+        check(user or not secret)
+        d["owned"] = bool(
+            user
+            and (user not in users or (old and old["user"] == user and old["owned"]))
+        )
+        if user:
+            if secret:
+                check(
+                    user not in users or (old and old["user"] == user and old["owned"])
+                )
+                users[user] = secret
+            check(user in users and not any(v["user"] == user for v in devices))
+        devices.append(d)
+    else:
+        check(old)
+    if old and old["owned"] and not any(v["user"] == old["user"] for v in devices):
+        users.pop(old["user"])
+    return validate({**c, "devices": devices, "users": users})
+
+
+def signals(path, devices, now):
+    # Only accept bounded numeric timestamps and fixed labels from the LAN process.
+    try:
+        with os.fdopen(
+            os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb"
+        ) as f:
+            seen = json.loads(f.read(8192))
+        result = {}
+        check(isinstance(seen, dict))
+        for d in devices:
+            ip = d["ip"]
+            if ip in seen:
+                stamp, method = seen[ip]
+                age = now - stamp
+                if 0 <= age < 10**10 and method in ("LOGIN", "NUT"):
+                    result[ip] = dict(age=int(age), method=method, connected=age < 30)
+        return result
+    except (OSError, ValueError, KeyError, TypeError, OverflowError, RecursionError):
+        return {}
+
+
 def validate(c):
     # Older configurations and backups have no compatibility flag.
-    check(isinstance(c, dict) and c.keys() - {"qnap_compat", "usb"} == DEFAULT.keys())
+    check(
+        isinstance(c, dict)
+        and c.keys() - {"qnap_compat", "usb", "devices"} == DEFAULT.keys()
+    )
     compat = c.get("qnap_compat", False)
     check(type(compat) is bool)
     check(isinstance(c["name"], str))
@@ -62,6 +194,7 @@ def validate(c):
             and 1 <= len(p) <= 501
             and re.fullmatch("[a-zA-Z0-9_.-]+", p)
         )
+    validate_devices(c)
     if "usb" in c:
         usb = c["usb"]
         check(isinstance(usb, dict) and usb.get("driver") == c["driver"])
@@ -101,7 +234,10 @@ def usb_options(c):
 def render(c, secret=None):
     validate(c)
     listen = "LISTEN 127.0.0.1 3493\n"
-    if c["listen"] != "127.0.0.1":
+    users = c["users"].copy()
+    if (routes(c) or {}).get("dsm"):
+        users["upsmon"] = "secret"
+    if c["listen"] != "127.0.0.1" and not routes(c):
         listen += f"LISTEN {c['listen']} 3493\n"
     return {
         "nut.conf": "MODE=netserver\n",
@@ -109,8 +245,7 @@ def render(c, secret=None):
         + usb_options(c),
         "upsd.conf": listen,
         "upsd.users": "".join(
-            f"[{u}]\n password = {p}\n upsmon secondary\n"
-            for u, p in c["users"].items()
+            f"[{u}]\n password = {p}\n upsmon secondary\n" for u, p in users.items()
         )
         + (f"[pnc_notify]\n password = {secret}\n actions = FSD\n" if secret else ""),
     }
@@ -310,6 +445,7 @@ class Control:
         self.backup = self.root / "backup.json"
         self.sim = self.root / "sim.json"
         self.state = (self.root if self.demo else Path("/run/pnc-guard")) / "state"
+        self.routes = self.root / "routes"
         self.pending = self.root / "pending.json"
 
     def read(self):
@@ -338,19 +474,34 @@ class Control:
         raw = run("upsc", c["name"] + "@127.0.0.1", timeout=5)
         return dict(line.split(": ", 1) for line in raw.splitlines() if ": " in line)
 
+    def set_routes(self, c):
+        cfg = routes(c) if c else None
+        if cfg:
+            write(self.routes, json.dumps(cfg))
+        else:
+            self.routes.unlink(missing_ok=True)
+
     def restart(self, c):
         if self.demo:
             return
+        if routes(c) or self.routes.exists():
+            run("systemctl", "stop", "pnc-link")
+        self.set_routes(c)
         run("systemctl", "restart", "nut-driver-enumerator.service", timeout=60)
         run("systemctl", "restart", "nut-driver.target", timeout=60)
         run("systemctl", "restart", "nut-server", timeout=60)
+        if routes(c):
+            run("systemctl", "start", "pnc-link")
         deadline = time.monotonic() + 30
         while time.monotonic() < deadline:
             try:
                 if self.sample(c).get("ups.status") and (
                     c["listen"] == "127.0.0.1"
-                    or "ups.status:"
-                    in run("upsc", c["name"] + "@" + c["listen"], timeout=3)
+                    or all(
+                        "ups.status:"
+                        in run("upsc", name + "@" + c["listen"], timeout=3)
+                        for name in (routes(c) or {"names": [c["name"]]})["names"]
+                    )
                 ):
                     return
             except subprocess.SubprocessError:
@@ -377,13 +528,15 @@ class Control:
             self.config.unlink(missing_ok=True)
         else:
             write(self.config, json.dumps(old))
+        if not restart or old is None or self.demo:
+            self.set_routes(old)
         self.pending.unlink()
         self.log("ROLLBACK")
         if restart:
             if self.config.exists():
                 self.restart(self.read())
             elif not self.demo:
-                run("systemctl", "stop", "nut-server", "nut-driver.target")
+                run("systemctl", "stop", "pnc-link", "nut-server", "nut-driver.target")
 
     def apply(self, c):
         files = render(c, secrets.token_hex(24))
@@ -420,7 +573,8 @@ class Control:
 
     def request(self, action, data):
         check(
-            action in ("status", "scan", "save", "backup", "restore", "restart")
+            action
+            in ("status", "device", "scan", "save", "backup", "restore", "restart")
             or (action == "simulate" and self.demo)
         )
         if action == "status":
@@ -440,13 +594,16 @@ class Control:
             c = self.read()
             if (
                 not self.demo
-                and action in ("save", "restore", "restart")
+                and action in ("device", "save", "restore", "restart")
                 and self.config.exists()
                 and c["mode"] != "off"
             ):
                 if source(self.sample(c).get("ups.status", "")) != "mains":
                     raise ValueError("mains")
-            if action == "save":
+            if action == "device":
+                check(self.config.exists())
+                self.apply(edit_device(c, data))
+            elif action == "save":
                 check(
                     isinstance(data, dict)
                     and isinstance(data.get("users"), dict)
@@ -457,6 +614,10 @@ class Control:
                 data["users"] = {
                     u: p or c["users"].get(u) for u, p in data["users"].items()
                 }
+                if "devices" in c:
+                    data["devices"] = c["devices"]
+                else:
+                    check("devices" not in data)
                 if "usb" in c and c["driver"] == data.get("driver"):
                     data.setdefault("usb", c["usb"])
                 self.apply(validate(data))
@@ -505,7 +666,7 @@ class Control:
         journal = []
         journal_error = None
         if not self.demo:
-            for unit in UNITS:
+            for unit in UNITS + (["pnc-link"] if routes(c) else []):
                 services[unit] = run(
                     "systemctl", "show", "-p", "ActiveState", "--value", unit
                 ).strip()
@@ -529,10 +690,28 @@ class Control:
                 heartbeat = json.loads(state.read_text())
         except (OSError, ValueError):
             pass
+        local = None
+        last = state.with_name("last-local")
+        try:
+            if values.get("ups.status"):
+                last.touch()
+            age = time.time() - last.stat().st_mtime
+            if age >= 0:
+                local = dict(age=int(age), method="NUT", connected=age < 30)
+        except OSError:
+            if values.get("ups.status"):
+                local = dict(age=0, method="NUT", connected=True)
         # Short passwords frequently coincide with a voltage, timestamp or status.
         masks = [p for p in c["users"].values() if len(p) >= 6]
         return dict(
             config={**c, "users": list(c["users"])},
+            local=local,
+            signals=signals(
+                self.root / "seen" if self.demo else Path("/run/pnc-link/seen"),
+                c.get("devices", []),
+                time.monotonic(),
+            ),
+            aliases=(routes(c) or {"names": [c["name"]]})["names"],
             configured=self.config.exists(),
             recovery_pending=self.pending.exists(),
             backup=self.backup.exists(),
@@ -762,6 +941,14 @@ if __name__ == "__main__":
             ctl.recover(restart=sys.argv[1] == "repair")
     elif sys.argv[1:] == ["demo"]:
         guard(Control(".demo"))
+    elif sys.argv[1:] == ["direct"]:
+        ctl = Control()
+        cfg = ctl.read()
+        direct = render({**cfg, "devices": []})
+        write(ctl.nut / "upsd.conf", direct["upsd.conf"], True)
+        if routes(cfg) and routes(cfg)["dsm"]:
+            write(ctl.nut / "upsd.users", direct["upsd.users"], True)
+        ctl.routes.unlink(missing_ok=True)
     elif sys.argv[1:] == ["preflight"]:
         ctl = Control()
         check(not ctl.pending.exists())

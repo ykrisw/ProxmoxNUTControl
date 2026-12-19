@@ -19,7 +19,7 @@ DEFAULT = dict(
     seconds=300,
     level=30,
 )
-UNITS = ["nut-server", "pnc-guard"]
+UNITS = ["nut-server", "pnc-guard", "pve-guests"]
 
 
 def check(ok):
@@ -82,23 +82,106 @@ def run(*args, timeout=15):
     ).stdout
 
 
+def scan_devices(raw):
+    devices = []
+    for block in re.split(r"(?m)^[ \t]*\[[^\n]+\]", raw):
+        fields = {}
+        for key, quoted, plain in re.findall(
+            r'(?m)^[ \t]*(\w+)[ \t]*=[ \t]*(?:"([^"\n]*)"|([^#\n]*))', block
+        ):
+            fields.setdefault(key, (quoted or plain).strip())
+        if fields.get("driver"):
+            devices.append(
+                dict(
+                    driver=fields["driver"],
+                    manufacturer=fields.get("manufacturer") or fields.get("vendor"),
+                    model=fields.get("model") or fields.get("product"),
+                )
+            )
+    return devices
+
+
 def detect(raw):
-    return [
-        d for d in re.findall(r'^\s*driver\s*=\s*"?([\w-]+)', raw, re.M) if d in DRIVERS
-    ]
+    return [item["driver"] for item in scan_devices(raw) if item["driver"] in DRIVERS]
+
+
+def error_code(exc):
+    if isinstance(exc, BlockingIOError):
+        return "busy"
+    if isinstance(exc, PermissionError):
+        return "permission"
+    if isinstance(exc, subprocess.TimeoutExpired):
+        return "timeout"
+    if isinstance(exc, subprocess.CalledProcessError):
+        cmd = exc.cmd
+        if cmd[0] == "upsc":
+            detail = str(exc.stderr).lower()
+            for text, code in (
+                ("data stale", "stale"),
+                ("driver not connected", "disconnected"),
+                ("unknown ups", "unknown_ups"),
+                ("connection refused", "refused"),
+            ):
+                if text in detail:
+                    return code
+        if cmd[0] == "systemctl" and cmd[-1] in (
+            "nut-server",
+            "nut-driver.target",
+            "nut-driver-enumerator.service",
+        ):
+            return "server" if cmd[-1] == "nut-server" else "driver"
+        return {
+            "nut-scanner": "scanner",
+            "upsc": "offline",
+            "journalctl": "journal",
+            "systemctl": "service",
+        }.get(cmd[0], "command")
+    if isinstance(exc, FileNotFoundError):
+        return "missing"
+    if isinstance(exc, OSError):
+        return "io"
+    if isinstance(exc, ipaddress.AddressValueError):
+        return "address"
+    return {"UPS offline": "offline", "mains": "mains", "address": "address"}.get(
+        str(exc), "invalid"
+    )
+
+
+def rpc(control, action, data):
+    try:
+        return control.request(action, data)
+    except (
+        ValueError,
+        TypeError,
+        KeyError,
+        OSError,
+        subprocess.SubprocessError,
+    ) as exc:
+        return {"error": error_code(exc), "rollback": getattr(exc, "rollback", None)}
+
+
+SENSITIVE = re.compile(
+    r"(?<![a-z])pass(?:word|wd)?\b|secret|token|authorization|api[_-]?key|private[_-]?key|bearer\s|://[^/\s]+@",
+    re.I,
+)
+
+
+def redact(line, passwords):
+    if SENSITIVE.search(line) or any(p in line for p in passwords):
+        return "[…]"
+    return re.sub(r"\b[0-9a-fA-F]{48}\b", "[…]", line)
 
 
 def require_local(address):
     if address == "127.0.0.1":
         return
     interfaces = json.loads(run("ip", "-j", "-4", "address", "show", "up"))
-    check(
-        any(
-            entry.get("local") == address
-            for interface in interfaces
-            for entry in interface.get("addr_info", [])
-        )
-    )
+    if not any(
+        entry.get("local") == address
+        for interface in interfaces
+        for entry in interface.get("addr_info", [])
+    ):
+        raise ValueError("address")
 
 
 def write(path, data, hostfile=False):
@@ -240,8 +323,13 @@ class Control:
                 write(self.nut / name, v, not self.demo)
             self.restart(c)
             write(self.config, json.dumps(c))
-        except Exception:
-            self.recover()
+        except Exception as exc:
+            try:
+                self.recover()
+            except Exception as recovery:
+                recovery.rollback = "failed"
+                raise
+            exc.rollback = "done"
             raise
         self.pending.unlink()
         self.log("APPLY " + c["name"])
@@ -254,10 +342,12 @@ class Control:
         if action == "status":
             return self.status()
         if action == "scan":
+            devices = scan_devices(
+                'driver = "usbhid-ups"' if self.demo else run("nut-scanner", "-U")
+            )
             return {
-                "drivers": (
-                    [DRIVERS[0]] if self.demo else detect(run("nut-scanner", "-U"))
-                )
+                "devices": devices,
+                "drivers": [d["driver"] for d in devices if d["driver"] in DRIVERS],
             }
         with (self.root / "lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -269,7 +359,8 @@ class Control:
                 and self.config.exists()
                 and c["mode"] != "off"
             ):
-                check(source(self.sample(c).get("ups.status", "")) == "mains")
+                if source(self.sample(c).get("ups.status", "")) != "mains":
+                    raise ValueError("mains")
             if action == "save":
                 check(
                     isinstance(data, dict)
@@ -310,8 +401,11 @@ class Control:
         c = self.read()
         try:
             values = self.sample(c) if self.demo or self.config.exists() else {}
-        except (OSError, subprocess.SubprocessError):
+        except (OSError, subprocess.SubprocessError) as exc:
             values = {}
+            read_error = error_code(exc)
+        else:
+            read_error = None
         logs = self.root / "events"
         events = []
         if logs.exists():
@@ -319,21 +413,26 @@ class Control:
                 stream.seek(max(0, logs.stat().st_size - 8192))
                 events = stream.read().decode(errors="replace").splitlines()[-40:]
         services = {}
+        journal = []
+        journal_error = None
         if not self.demo:
             for unit in UNITS:
                 services[unit] = run(
                     "systemctl", "show", "-p", "ActiveState", "--value", unit
                 ).strip()
-            events += run(
-                "journalctl",
-                "-u",
-                "nut-server",
-                "-u",
-                "pnc-guard",
-                "-n",
-                "15",
-                "--no-pager",
-            ).splitlines()
+            try:
+                journal = run(
+                    "journalctl",
+                    "-u",
+                    "nut-server",
+                    "-u",
+                    "pnc-guard",
+                    "-n",
+                    "15",
+                    "--no-pager",
+                ).splitlines()
+            except (OSError, subprocess.SubprocessError) as exc:
+                journal_error = error_code(exc)
         state = self.state
         heartbeat = None
         try:
@@ -346,8 +445,16 @@ class Control:
             configured=self.config.exists(),
             recovery_pending=self.pending.exists(),
             backup=self.backup.exists(),
-            values=values,
-            events=events,
+            values={
+                k: v
+                for k, v in values.items()
+                if not SENSITIVE.search(k)
+                and redact(str(v), c["users"].values()) != "[…]"
+            },
+            read_error=read_error,
+            events=[redact(line, c["users"].values()) for line in events],
+            journal_error=journal_error,
+            journal=[redact(line, c["users"].values()) for line in journal],
             services=services,
             guard=heartbeat,
         )
@@ -573,4 +680,4 @@ if __name__ == "__main__":
             check(source(ctl.sample(cfg).get("ups.status", "")) == "mains")
     elif sys.argv[1:] == ["rpc"]:
         action, data = json.loads(sys.stdin.buffer.read(32768))
-        print(json.dumps(Control().request(action, data)))
+        print(json.dumps(rpc(Control(), action, data)))

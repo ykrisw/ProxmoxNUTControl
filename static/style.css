@@ -44,3 +44,9 @@ legend{font-size:20px;font-weight:600;margin-bottom:18px}
 footer{margin-top:30px}
 #accounts .row{margin-bottom:14px}
 @media(max-width:600px){.grid{grid-template-columns:1fr;gap:8px}article.card{display:flex;align-items:center;justify-content:space-between}article h2{margin:0}nav button{font-size:12px;padding:12px 4px}header{gap:6px}.flow{justify-content:center;text-align:center}header strong{width:100%}header button{padding:7px}}
+.flow>div:first-child{flex:1 1 310px;min-width:0;overflow-wrap:anywhere}
+#rule,#timing,#found,#error{white-space:pre-line;overflow-wrap:anywhere}
+#found{display:block;margin-top:10px}
+#duration input{min-width:0;font-variant-numeric:tabular-nums}
+#duration label{min-width:0}
+#timing,article h2{font-variant-numeric:tabular-nums}

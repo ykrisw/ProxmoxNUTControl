@@ -5,16 +5,16 @@
 <body>
 <header><strong><b>ϟ</b> Proxmox<span>NUT</span>Control</strong><small>PREVIEW 1</small>
 {% if demo %}<small class="demo" data-t="Symulacja|Simulation"></small>{% endif %}
-<div class="space"></div><button id="lang">EN</button><button id="theme" aria-label="Theme">◐</button><button hidden id="logout" data-t="Wyloguj|Sign out"></button></header>
+<div class="space"></div><button id="lang">EN</button><button id="theme" data-label="Zmień motyw|Switch theme">◐</button><button hidden id="logout" data-t="Wyloguj|Sign out"></button></header>
 <p id="error" hidden role="alert"></p>
-<form id="login" class="card"><small>ADMIN</small><h1 data-t="Zaloguj się|Sign in"></h1>
+<form id="login" novalidate class="card"><small data-t="Administrator|Administrator"></small><h1 data-t="Zaloguj się|Sign in"></h1>
 <label><span data-t="Hasło administratora|Administrator password"></span><input id="pass" type="password" required autocomplete="current-password"></label>
 <button class="primary" data-t="Zaloguj →|Sign in →"></button></form>
 <main hidden>
 <nav><button data-page="home" data-t="Przegląd|Overview"></button><button data-page="settings" data-t="Kreator konfiguracji|Setup wizard"></button><button data-page="tools" data-t="Diagnostyka|Diagnostics"></button></nav>
 <section id="home">
 <div class="row"><h1 data-t="Zasilanie|Power overview"></h1><small id="updated"></small></div>
-<div class="card flow"><div><small id="name"></small><h2 id="status"></h2><div id="guard"></div></div>
+<div class="card flow"><div><small id="name"></small><h2 id="status"></h2><div id="guard"></div><div id="rule"></div><div id="timing"></div></div>
 <div class="battery"><div id="fill"></div><strong id="charge"></strong></div></div>
 <div class="grid">
 {% for id,title in [('input.voltage','Napięcie|Input voltage'),('ups.load','Obciążenie|Load'),('battery.runtime','Pozostały czas|Runtime')] %}
@@ -24,9 +24,9 @@
 <h3 data-t="Ostatnie zdarzenia|Recent events"></h3><pre id="recent"></pre>
 </section>
 <section id="settings" hidden><h1 data-t="Konfiguracja UPS|UPS configuration"></h1>
-<form id="wizard" class="card">
+<form id="wizard" novalidate class="card">
 <fieldset><legend>01 / 03 · USB</legend>
-<button type="button" id="scan" data-t="Wykryj UPS|Detect UPS"></button><output id="found"></output>
+<button type="button" id="scan" data-t="Wykryj UPS|Detect UPS"></button><output id="found" aria-live="polite"></output>
 <label><span data-t="Sterownik|Driver"></span><select id="driver">{% for driver in drivers %}<option>{{driver}}</option>{% endfor %}</select></label>
 <label><span data-t="Identyfikator UPS|UPS identifier"></span><input id="ups" required pattern="[a-zA-Z][a-zA-Z0-9_\-]{0,30}"></label>
 <button type="button" id="qnap" data-t="QNAP · tylko nazwa qnapups|QNAP · qnapups name only"></button>
@@ -39,9 +39,13 @@
 <fieldset hidden><legend data-t="03 / 03 · Ochrona hosta|03 / 03 · Host protection"></legend>
 <label><span data-t="Wyłącz na baterii|Power off on battery"></span><select id="mode">
 {% for value,label in [('off','Nigdy|Never'),('time','Po czasie|After timeout'),('charge','Próg baterii|Battery threshold'),('any','Dowolny warunek|Either condition'),('both','Oba warunki|Both conditions')] %}<option value="{{value}}" data-t="{{label}}"></option>{% endfor %}</select></label>
-<div class="row"><label><span data-t="Czas (s)|Timeout (s)"></span><input id="seconds" type="number" min="5" max="86400" required></label><label><span data-t="Bateria (%)|Battery (%)"></span><input id="level" type="number" min="1" max="100" required></label></div>
-<p data-t="Zostaw zapas na zamknięcie gości. Powrót sieci anuluje odliczanie tylko przed rozpoczęciem wyłączania.|Allow time to stop guests. Mains recovery cancels the countdown only before shutdown begins."></p>
-<p data-t="Przy aktywnej ochronie LB, ≤10% lub ≤60 s pracy na baterii mają pierwszeństwo przed progami. Brak odczytu przez 60 s po OB uruchamia zamykanie. FSD może zamknąć też klientów.|When enabled, LB, ≤10% or ≤60 s remaining on battery override thresholds. 60 s without data after OB initiates shutdown. FSD can shut down clients too."></p><pre id="summary"></pre></fieldset>
+<div class="row" id="duration">
+{% for id,label,limit in [('hours','Godziny|Hours',24),('minutes','Minuty|Minutes',59),('seconds','Sekundy|Seconds',59)] %}
+<label><span data-t="{{label}}"></span><input id="{{id}}" type="number" inputmode="numeric" min="0" max="{{limit}}" required></label>
+{% endfor %}
+</div><div class="row"><label><span data-t="Bateria (%)|Battery (%)"></span><input id="level" type="number" min="1" max="100" required></label></div>
+<p data-t="Zakres czasu 00:00:05–24:00:00. Zostaw zapas na zamknięcie gości. Powrót zasilania anuluje odliczanie tylko przed rozpoczęciem wyłączania.|Time range 00:00:05–24:00:00. Allow time to stop guests. Mains recovery cancels the countdown only before shutdown begins."></p>
+<p data-t="Przy aktywnej ochronie LB, ≤10% lub ≤00:01:00 pracy na baterii mają pierwszeństwo przed progami. Brak odczytu przez 00:01:00 po OB uruchamia zamykanie. FSD może zamknąć też klientów.|When enabled, LB, ≤10% or ≤00:01:00 remaining on battery override thresholds. 00:01:00 without data after OB initiates shutdown. FSD can shut down clients too."></p><pre id="summary"></pre></fieldset>
 <footer><button type="button" id="back" data-t="Wstecz|Back"></button><button id="next" class="primary"></button></footer></form></section>
 <section id="tools" hidden><h1 data-t="Diagnostyka|Diagnostics"></h1>
 <div class="row"><button id="restart" data-t="Uruchom NUT ponownie|Restart NUT"></button><button id="backup" data-t="Utwórz kopię lokalną|Create local backup"></button><button id="restore" data-t="Przywróć kopię|Restore backup"></button></div>

@@ -1,3 +1,11 @@
+# Panel PL/EN względem 7b60f44
+
+- Regresja Python 61/61 bez pominięć, w tym 6 dodatkowych testów danych panelu. Oddzielny test NUT 2.8.1 z dummy-ups, upsd, upsc i klientem TCP oraz kontrola składni JavaScript przeszły.
+- Firefox ESR 153.5.1, Gunicorn 23, HTTPS na prywatnym IP, osobny profil z zaufanym wystawcą testowym. W trybie headless konieczne było wyłączenie izolacji procesu treści Firefoksa. Weryfikacja TLS pozostała aktywna.
+- Scenariusz w obu językach przy szerokości 390 px przeszedł. Objął logowanie i błędy, przełączanie języka bez utraty wpisów, nazwę qnapups, przeliczenie 1892 s na 00:31:32, próg 35%, rozdzielenie historii i logów, dane Eaton Ellipse PRO 1600 i usbhid-ups, pusty skan i awarię skanera.
+- Sprawdzono pięć trybów ochrony, brak sygnału ochrony, odliczanie po utracie komunikacji, odrzucenie 00:00:04, zapis i ponowne wczytanie 01:02:03, komunikat o wycofaniu zapisu i wylogowanie. Scenariusz używał testowych odczytów i zasymulowanych awarii.
+- Testy użytkownika na zagnieżdżonym PVE 9.3.1 z Eatonem przez USB Passthrough dotyczą wcześniejszej wersji. Na tej podstawie dobrano dane regresyjne. W tej sesji nie powtarzano prób sprzętowych.
+
 # Poprawka HTTPS względem 07981b5
 
 - Python unittest 55/55, integracja NUT 2.8.1 i ShellCheck przeszły. Nowe testy sprawdzają odcisk serwera, zachowanie i odnowienie certyfikatu, własną parę PEM, błędny klucz, niezgodny IP i odmowę po podmianie certyfikatu w teście gotowości.

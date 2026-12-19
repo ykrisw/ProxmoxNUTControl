@@ -3,7 +3,7 @@ from collections import deque
 from pathlib import Path
 from flask import Flask, request, render_template, abort
 from werkzeug.security import check_password_hash, generate_password_hash
-from control import Control, DRIVERS
+from control import Control, DRIVERS, rpc
 
 app = Flask(__name__)
 app.config["TRUSTED_HOSTS"] = ["127.0.0.1", "localhost", "[::1]"]
@@ -93,7 +93,8 @@ def api(action):
             return {}
     try:
         if not live:
-            return Control(".demo").request(action, data)
+            response = rpc(Control(".demo"), action, data)
+            return response, 400 if "error" in response else 200
         result = subprocess.run(
             [
                 "/usr/bin/sudo",
@@ -109,7 +110,10 @@ def api(action):
             timeout=640,
             check=True,
         )
-        return json.loads(result.stdout)
+        response = json.loads(result.stdout)
+        return response, 400 if "error" in response else 200
+    except subprocess.TimeoutExpired:
+        return {"error": "timeout"}, 504
     except (
         RecursionError,
         ValueError,
@@ -118,7 +122,7 @@ def api(action):
         OSError,
         subprocess.SubprocessError,
     ):
-        return {"error": "operation failed"}, 400
+        return {"error": "helper"}, 400
 
 
 if __name__ == "__main__" and sys.argv[1:] == ["password"]:

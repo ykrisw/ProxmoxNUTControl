@@ -73,6 +73,14 @@ Wymagane są łańcuch PEM z certyfikatem serwera na początku, wpis IP w SAN dl
 
 Aktualizacja zachowuje istniejący certyfikat, także wydany przez poprzedni lokalny CA. Pierwsza aktualizacja z wersji HTTP wymaga trzech parametrów LAN po `update`. Po niej zapisz konfigurację UPS na zasilaniu sieciowym, aby utworzyć konto powiadomień FSD. Panel utrzymuje jedną sesję przez 30 minut. Po sześciu nieudanych próbach w ciągu minuty kolejne logowania są blokowane.
 
+## Odczyty i konfiguracja czasu w panelu
+
+- Przełącznik PL/EN zmienia również opis aktywnej reguły, historię, błędy i wynik skanowania bez kasowania edytowanych pól.
+- Panel używa formatu HH:MM:SS. Przykładowo odczyt `battery.runtime` równy 1892 s to `00:31:32`. To prognoza UPS, niezależna od odliczania ochrony.
+- W ostatnim kroku kreatora ustaw godziny, minuty i sekundy w zakresie 00:00:05–24:00:00. Minuty i sekundy mogą wynosić 0–59. Aplikacja zapisuje czas w sekundach, więc dotychczasowe ustawienia zachowują znaczenie.
+- Przegląd pokazuje stan ochrony oraz zapisaną regułę. Przy regułach łączonych licznik wskazuje czas do progu czasowego. O wyłączeniu decydują również poziom baterii i warunki awaryjne. Przy samej regule procentowej panel nie przewiduje czasu osiągnięcia progu.
+- Skan USB pokazuje dostępne dane producenta, modelu i sterownika. Lista ostatnich zdarzeń zawiera przetłumaczone wpisy aplikacji. Dzienniki NUT i systemd pozostają w Diagnostyce w języku źródłowym. Wpisy rozpoznane jako poufne są maskowane. Identyfikatory i parametry NUT pozostają bez tłumaczenia.
+
 ## Konfiguracja NUT
 
 1. Podłącz jeden UPS. Użyj wykrywania USB. Jeden rozpoznany wynik wybiera sterownik automatycznie. Przy wielu wynikach sprawdź model i odłącz pozostałe urządzenia. Identyfikator musi zaczynać się literą. QNAP ustawia qnapups.

@@ -28,7 +28,10 @@ def check(ok):
 
 
 def validate(c):
-    check(isinstance(c, dict) and c.keys() == DEFAULT.keys())
+    # Older configurations and backups have no compatibility flag.
+    check(isinstance(c, dict) and c.keys() - {"qnap_compat"} == DEFAULT.keys())
+    compat = c.get("qnap_compat", False)
+    check(type(compat) is bool)
     check(isinstance(c["name"], str))
     check(
         re.fullmatch("[A-Za-z][A-Za-z0-9_-]{0,30}", c["name"])
@@ -49,12 +52,16 @@ def validate(c):
         check(type(c[k]) is int and a <= c[k] <= b)
     check(isinstance(c["users"], dict) and len(c["users"]) <= 32)
     check(len({u.lower() for u in c["users"]}) == len(c["users"]))
+    if compat:
+        check(c["name"] == "qnapups" and "admin" in c["users"])
     for u, p in c["users"].items():
+        minimum = 6 if compat and u == "admin" else 12
         check(
             isinstance(p, str)
             and re.fullmatch("[a-zA-Z][a-zA-Z0-9_-]{0,30}", u)
             and u.lower() not in ("global", "pnc_notify")
-            and re.fullmatch("[a-zA-Z0-9_.-]{12,80}", p)
+            and minimum <= len(p) <= 80
+            and re.fullmatch("[a-zA-Z0-9_.-]+", p)
         )
     return c
 
@@ -367,6 +374,8 @@ class Control:
                     and isinstance(data.get("users"), dict)
                     and all(isinstance(p, str) for p in data["users"].values())
                 )
+                if data.get("qnap_compat") and not c.get("qnap_compat"):
+                    check(data["users"].get("admin"))
                 data["users"] = {
                     u: p or c["users"].get(u) for u, p in data["users"].items()
                 }

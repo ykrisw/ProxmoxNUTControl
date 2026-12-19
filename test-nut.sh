@@ -14,7 +14,9 @@ trap cleanup EXIT
 python3 - <<'PY'
 from control import *
 d=Path(os.environ['NUT_CONFPATH'])
-for name,s in render({**DEFAULT,"name":"qnapups","users":{"test":os.urandom(12).hex()}},os.urandom(24).hex()).items():
+accounts={"test":secrets.token_hex(12), "admin":secrets.token_hex(3)}
+config={**DEFAULT,"name":"qnapups","qnap_compat":True,"users":accounts}
+for name,s in render(config,secrets.token_hex(24)).items():
     (d/name).write_text(s.replace(" 3493"," 13493").replace("usbhid-ups","dummy-ups").replace("port = auto","port = test.dev"))
 PY
 printf 'ups.status: OB\nbattery.charge: 42\n' > "$d/test.dev"
@@ -30,7 +32,7 @@ test "$(upsc qnapups@127.0.0.1:13493 ups.status)" = OB
 python3 - <<'PY'
 import socket, os
 from pathlib import Path
-def probe(password, valid):
+def probe(username,password, valid):
     with socket.create_connection(("127.0.0.1",13493),timeout=3) as sock:
         stream=sock.makefile("rb")
         def expect(prefix):
@@ -43,17 +45,24 @@ def probe(password, valid):
         query("LIST UPS","BEGIN LIST UPS")
         expect("UPS qnapups ")
         expect("END LIST UPS")
-        query("USERNAME test","OK")
+        query("USERNAME "+username,"OK")
         query("PASSWORD "+password,"OK")
-        query("LOGIN qnapups","OK" if valid else "ERR")
+        query("LOGIN qnapups","OK" if valid else "ERR ACCESS-DENIED")
         if valid:
-            query("PRIMARY qnapups","ERR")
-            query("FSD qnapups","ERR")
+            query("PRIMARY qnapups","ERR ACCESS-DENIED")
+            query("FSD qnapups","ERR ACCESS-DENIED")
+            query('SET VAR qnapups ups.status "OL"',"ERR ACCESS-DENIED")
             query("GET VAR qnapups ups.status",'VAR qnapups ups.status "OB"')
             query("LOGOUT","OK")
-probe("invalid",False)
+
 users=(Path(os.environ["NUT_CONFPATH"])/"upsd.users").read_text()
-probe(users.split("password = ")[1].splitlines()[0],True)
+for username in ("test","admin"):
+    password=users.split("["+username+"]")[1].split("password = ")[1].splitlines()[0]
+    if username=="admin" and len(password)!=6:
+        raise RuntimeError("QNAP password length")
+    probe(username,password+"x",False)
+    probe(username,password,True)
+    print(username,"secondary PASS")
 PY
 kill "$driver"
 wait "$driver" || true
@@ -66,6 +75,44 @@ for attempt in {1..20}; do
   if ((attempt == 20)); then echo 'Disconnected driver still reports live data' >&2; exit 1; fi
   sleep 1
 done
+# dummy-ups has no instant commands. Advertise a harmless test command to
+# the same real upsd over a temporary driver socket and check its ACL.
+python3 - <<'PY'
+import os, socket, time
+from pathlib import Path
+d=Path(os.environ["NUT_CONFPATH"])
+path=d/"dummy-ups-qnapups"
+path.unlink(missing_ok=True)
+with socket.socket(socket.AF_UNIX) as driver:
+    driver.bind(str(path))
+    driver.listen(1)
+    driver.settimeout(20)
+    conn,_=driver.accept()
+    with conn, socket.create_connection(("127.0.0.1",13493),timeout=3) as client:
+        conn.sendall(b'SETINFO ups.status "OB"\nADDCMD test.battery.start\nDATAOK\nDUMPDONE\n')
+        stream=client.makefile("rb")
+        def request(cmd):
+            client.sendall((cmd+"\n").encode())
+            return stream.readline(512).strip()
+        for _ in range(30):
+            if request("LIST CMD qnapups")==b"BEGIN LIST CMD qnapups":
+                commands=[]
+                while True:
+                    line=stream.readline(512).strip()
+                    if not line or line.startswith(b"END LIST"):break
+                    commands.append(line)
+                if b"CMD qnapups test.battery.start" in commands:break
+            time.sleep(.1)
+        else: raise RuntimeError("Test command unavailable")
+        users=(d/"upsd.users").read_text()
+        password=users.split("[admin]")[1].split("password = ")[1].splitlines()[0]
+        for cmd in ("USERNAME admin","PASSWORD "+password,"LOGIN qnapups"):
+            if request(cmd)!=b"OK":raise RuntimeError("Secondary login failed")
+        if request("INSTCMD qnapups test.battery.start")!=b"ERR ACCESS-DENIED":
+            raise RuntimeError("Expected command access denial")
+        print("admin INSTCMD denied PASS")
+path.unlink(missing_ok=True)
+PY
 printf 'ups.status: OL\nbattery.charge: 55\n' > "$d/test.dev"
 "${NUT_LIB:-/lib/nut}/dummy-ups" -a qnapups -u "$(id -un)" -F &
 driver=$!

@@ -50,3 +50,4 @@ footer{margin-top:30px}
 #duration input{min-width:0;font-variant-numeric:tabular-nums}
 #duration label{min-width:0}
 #timing,article h2{font-variant-numeric:tabular-nums}
+#qnapCompat{display:inline;width:auto;vertical-align:middle}

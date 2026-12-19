@@ -1,3 +1,10 @@
+# QNAP Compatibility względem 792639e
+
+- Python unittest 65/65. Sprawdzono zakres wyjątku, konfigurację bez nowego pola, zapis, ukrycie hasła, wyłączenie trybu i odtworzenie kopii.
+- NUT 2.8.1 na loopback, rzeczywisty upsd z symulowanym UPS. Dla qnapups i konta admin z losowym sześcioznakowym hasłem LOGIN i GET VAR przeszły, nieprawidłowe hasło oraz PRIMARY, FSD i SET VAR zwróciły ERR ACCESS-DENIED. Dodatkowy testowy sterownik zgłosił polecenie test.battery.start przez gniazdo NUT. Po potwierdzeniu obecności w LIST CMD serwer odmówił admin wykonania INSTCMD z kodem ERR ACCESS-DENIED.
+- Firefox ESR 153.5.1 przez HTTPS w symulatorze PL/EN. Sprawdzono wymagane hasło, odrzucenie krótkiego hasła innego użytkownika, ponowny zapis bez ujawniania hasła i usunięcie konta zgodności.
+- Nie łączono się z produkcyjnym serwerem ani z fizycznym NAS. Wynik potwierdza profil NUT, nie zachowanie wszystkich wersji QuTS hero.
+
 # Panel PL/EN względem 7b60f44
 
 - Regresja Python 61/61 bez pominięć, w tym 6 dodatkowych testów danych panelu. Oddzielny test NUT 2.8.1 z dummy-ups, upsd, upsc i klientem TCP oraz kontrola składni JavaScript przeszły.

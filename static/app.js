@@ -101,7 +101,8 @@ function showStep(){
   $('back').hidden=step===0
   put('next',t(step===2?'Zastosuj|Apply':'Dalej →|Next →'))
   const config={mode:$('mode').value,seconds:timeout(),level:$('level').value}
-  put('summary',[$('ups').value,$('driver').value,$('listen').value+':3493'].join(' · ')+'\n'+(rule(config)||t('Ochrona wyłączona|Protection disabled')))
+  const qnap=$('qnapCompat').checked?'\nQNAP · admin · secondary':snapshot?.config.qnap_compat?t('\nKonto QNAP admin zostanie usunięte.|\nThe QNAP admin account will be removed.'):''
+  put('summary',[$('ups').value,$('driver').value,$('listen').value+':3493'].join(' · ')+'\n'+(rule(config)||t('Ochrona wyłączona|Protection disabled'))+qnap)
 }
 function page(id){
   document.querySelectorAll('section').forEach(s=>s.hidden=s.id!==id)
@@ -123,12 +124,24 @@ function account(name=''){
   $('accounts').append(row)
 }
 $('add').onclick=()=>account()
+function syncQnap(){
+  const enabled=$('qnapCompat').checked
+  $('qnapFields').hidden=!enabled
+  $('ups').readOnly=enabled
+  if(enabled)$('ups').value='qnapups'
+  else $('qnapPassword').value=''
+  showStep()
+}
+$('qnapCompat').onchange=syncQnap
 function load(c){
   for(const key of ['driver','listen','level','mode']) $(key).value=c[key]
   duration(c.seconds).split(':').forEach((part,i)=>$(timeFields[i]).value=part)
   $('ups').value=c.name
   $('accounts').replaceChildren()
-  c.users.forEach(account)
+  $('qnapCompat').checked=c.qnap_compat===true
+  $('qnapPassword').value=''
+  syncQnap()
+  c.users.filter(name=>!c.qnap_compat||name!=='admin').forEach(account)
   initialized=true
   step=0
   showStep()
@@ -335,10 +348,18 @@ $('wizard').onsubmit=e=>{
     seen.add(key)
     users[user.value]=pwd.value
   }
+  const qnap_compat=$('qnapCompat').checked
+  if(step>0 && qnap_compat){
+    if(seen.has('admin'))return message('Nazwa admin jest już zajęta. Usuń konflikt przed włączeniem zgodności z QNAP.|The admin username is already taken. Resolve the conflict before enabling QNAP compatibility.')
+    const password=$('qnapPassword').value
+    if((password||!snapshot?.config.qnap_compat) && !/^[A-Za-z0-9_.-]{6,80}$/.test(password))
+      return message('Podaj hasło QNAP złożone z 6–80 dozwolonych znaków.|Enter a QNAP password of 6–80 allowed characters.')
+    users.admin=password
+  }
   if(step<2){step++;showStep();return}
   if(timeFields.some(key=>!$(key).validity.valid)||timeout()<5||timeout()>86400)return message('Ustaw czas od 00:00:05 do 24:00:00. Minuty i sekundy muszą mieścić się w zakresie 0–59.|Set a duration from 00:00:05 to 24:00:00. Minutes and seconds must be between 0 and 59.')
   if(!$('level').validity.valid)return message('Ustaw próg baterii od 1% do 100%.|Set the battery threshold from 1% to 100%.')
-  change('save',{name:$('ups').value,driver:$('driver').value,listen:$('listen').value,users,mode:$('mode').value,seconds:timeout(),level:+$('level').value})
+  change('save',{qnap_compat,name:$('ups').value,driver:$('driver').value,listen:$('listen').value,users,mode:$('mode').value,seconds:timeout(),level:+$('level').value})
 }
 for(const action of ['backup','restore','restart'])$(action).onclick=()=>change(action)
 for(const id of ['ob','ol'])if($(id))$(id).onclick=()=>!$('soc').value||!$('soc').validity.valid?message('Ustaw poziom baterii od 0% do 100%.|Set the battery level from 0% to 100%.'):change('simulate',{status:id.toUpperCase(),charge:$('soc').value})

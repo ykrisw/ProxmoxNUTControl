@@ -89,6 +89,15 @@ Aktualizacja zachowuje istniejący certyfikat, także wydany przez poprzedni lok
 4. Na komputerze klienckim sprawdź `upsc qnapups@HOST:3493`. W kliencie NUT dla Windows, macOS, Linux lub TrueNAS podaj ten sam identyfikator, host i port. Przykład dla upsmon 2.8 to `MONITOR qnapups@HOST 1 NAZWA HASŁO secondary`. Na QNAP wybierz sieciowy UPS i podaj IP. Wymagania dotyczące kont zależą od firmware. Klientów skonfiguruj do samodzielnej reakcji na OB/LB. Test LOGIN i ograniczenia QuTS hero opisuje [procedura laboratoryjna](LAB-PVE9.md).
 5. Sprawdź zamykanie każdego gościa, ustawienia kolejności i limity czasu PVE oraz obsługę ACPI lub QEMU Guest Agent. Pozostaw rezerwę na wyłączenie gości i hosta. Dopiero wtedy wybierz próg czasowy (5–86400 s), poziom (1–100%), dowolny warunek lub oba. Przy aktywnej awarii zapis lub przywrócenie może skutkować natychmiastowym wyłączeniem.
 
+### QNAP Compatibility
+
+W kroku „Sieć i użytkownicy” włącz **Zgodność z QNAP QuTS hero** tylko dla urządzenia wymagającego tego profilu. Tryb jest domyślnie wyłączony. Ustawia identyfikator `qnapups` i wydziela konto NUT `admin` z rolą `upsmon secondary`. Nazwa konta nie daje praw administracyjnych. Konto nie ma uprawnień PRIMARY, FSD, SET ani INSTCMD i nie służy do logowania do panelu.
+
+- Podaj hasło wymagane przez konkretny NAS. Aplikacja nie zawiera domyślnego hasła QNAP. Tylko to konto w tym trybie dopuszcza 6–80 znaków (litery ASCII, cyfry, kropka, myślnik i podkreślenie). Pozostałe konta NUT wymagają minimum 12 znaków.
+- Przy kolejnej edycji puste pole zachowuje zapisane hasło QNAP. Wyłączenie trybu i zapis usuwa konto zgodności, pozostawiając identyfikator UPS. Sam wybór nazwy `qnapups` nie włącza wyjątku. Zwykłe konto o nazwie `admin` nie zostanie automatycznie przejęte.
+- Krótkie hasło jest słabsze. Ogranicz dostęp do TCP 3493 zaporą do adresów wymaganych klientów. HTTPS panelu nie szyfruje połączenia NUT. Nie używaj hasła administratora panelu ani NAS.
+- Sprawdź logowanie poleceniem `python3 verify_qnap.py IP_NAS` według [instrukcji laboratoryjnej](LAB-PVE9.md).
+
 ## Utrata łączności i restart
 
 Tryb wyłączony blokuje wszystkie automatyczne decyzje, także awaryjne. Przy włączonej ochronie obowiązują poniższe zasady.

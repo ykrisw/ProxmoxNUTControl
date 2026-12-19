@@ -34,6 +34,12 @@
 <fieldset hidden><legend data-t="02 / 03 · Sieć i użytkownicy|02 / 03 · Network and users"></legend>
 <label><span data-t="Adres IPv4 hosta · TCP 3493|Host IPv4 address · TCP 3493"></span><input id="listen" required></label>
 <p data-t="127.0.0.1 tylko lokalnie. Przed włączeniem LAN ogranicz dostęp zaporą. Odczyt NUT nie wymaga hasła.|127.0.0.1 is local only. Restrict LAN access by firewall first. NUT reads require no password."></p>
+<label><input id="qnapCompat" type="checkbox"> <span data-t="Zgodność z QNAP QuTS hero|QNAP Compatibility (QuTS hero)"></span></label>
+<div id="qnapFields" hidden>
+<p data-t="Identyfikator qnapups · login admin · wyłącznie rola secondary. Konto nie steruje UPS i nie służy do logowania do panelu. Ogranicz dostęp do TCP 3493 na zaporze.|UPS ID qnapups · username admin · secondary only. This account cannot control the UPS or sign in to the panel. Restrict TCP 3493 at the firewall."></p>
+<label><span data-t="Hasło NUT dla QNAP (6–80 znaków)|NUT password for QNAP (6–80 characters)"></span><input id="qnapPassword" type="password" minlength="6" maxlength="80" autocomplete="new-password"></label>
+<p data-t="Użyj hasła wymaganego przez NAS. Dozwolone znaki: A–Z, a–z, 0–9, kropka, myślnik i _. Puste pole zachowuje wcześniej zapisane hasło QNAP.|Enter the password required by the NAS. Allowed characters: A–Z, a–z, 0–9, dot, dash and _. Leave blank to keep a previously saved QNAP password."></p>
+</div>
 <div id="accounts"></div><button id="add" type="button" data-t="+ Dodaj użytkownika secondary|+ Add secondary user"></button>
 <p data-t="Nazwa zaczyna się literą. Hasło 12–80 znaków A–Z, a–z, 0–9, kropka, myślnik lub _. Puste zachowuje istniejące hasło.|Start username with a letter. Password 12–80 characters A–Z, a–z, 0–9, dot, dash or _. Blank keeps existing password."></p></fieldset>
 <fieldset hidden><legend data-t="03 / 03 · Ochrona hosta|03 / 03 · Host protection"></legend>

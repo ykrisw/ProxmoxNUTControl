@@ -54,10 +54,24 @@ instalacji sprawdź stan pakietów i usług przed kolejną próbą.
 
 Panel nasłuchuje tylko na wybranym adresie IPv4 RFC1918 i porcie 1024–65535 z wyłączeniem 3493 i 8006. Aplikacja dopuszcza ruch ze wskazanego zakresu prywatnego CIDR i samego hosta na potrzeby testu gotowości. Preferuj /32. Nie ufa nagłówkom X-Forwarded-For. Kontrola działa po zestawieniu TLS, więc nadal stosuj zaporę. Nie wystawiaj portu do Internetu.
 
-1. Przenieś z konsoli PVE wyłącznie **/etc/pnc/ca.crt** na stację administratora np. na nośniku USB. Porównaj odcisk SHA-256 z wynikiem instalatora lub `openssl x509 -in /etc/pnc/ca.crt -noout -fingerprint -sha256` na hoście. Nie kopiuj server.key.
-2. W osobnym profilu Firefox otwórz Ustawienia → Prywatność i bezpieczeństwo → Certyfikaty → Wyświetl certyfikaty → Organy certyfikacji. Zaimportuj zweryfikowany certyfikat z zaufaniem dla witryn. Otwórz `https://192.168.10.20:8443/` z właściwym IP i portem. Nie akceptuj ostrzeżeń TLS. SSH nie jest potrzebny.
-3. Panel utrzymuje jedną sesję przez 30 minut. Po sześciu nieudanych próbach w ciągu minuty kolejne logowania są blokowane. Klucz podpisujący lokalnego CA jest usuwany po wygenerowaniu certyfikatu serwera. Certyfikat serwera wygasa po 364 dniach.
-4. Zmień parametry lub odnów certyfikat przez `./manage.sh lan 192.168.10.20 9443 192.168.10.50/32`. Każde wywołanie tworzy nowy CA. Usuń stary z Firefoksa i powtórz weryfikację. Zmiana restartuje wyłącznie panel. Pierwsza aktualizacja z wersji HTTP wymaga tych samych trzech parametrów po `update`. Po niej zapisz konfigurację UPS na zasilaniu sieciowym, aby utworzyć konto powiadomień FSD.
+Instalator domyślnie tworzy samopodpisany certyfikat serwera dla IP panelu, ważny 365 dni. Zachowuje go w `/etc/pnc/server.crt` wraz z prywatnym kluczem `/etc/pnc/server.key`. Nie kopiuj klucza do przeglądarki. Nie trzeba importować CA.
+
+1. Po instalacji odczytaj adres HTTPS, odcisk SHA-256 **certyfikatu serwera** i termin ważności na konsoli PVE. Aby wyświetlić je ponownie, użyj `./manage.sh fingerprint`.
+2. Otwórz w zwykłym profilu Firefox podany adres, np. `https://192.168.10.20:8443/`. Przy ostrzeżeniu o samopodpisanym certyfikacie wybierz „Zaawansowane” i wyświetl certyfikat witryny. Porównaj cały odcisk SHA-256 z odciskiem z konsoli PVE. Sprawdź IP i termin ważności. Przy rozbieżności lub innym błędzie przerwij połączenie.
+3. Tylko po zgodnej weryfikacji zaakceptuj wyjątek dla tej witryny. Firefox może zapamiętać go dla konkretnego profilu, adresu, portu i certyfikatu. Zmiana portu lub certyfikatu wymaga ponownej weryfikacji. Jeżeli polityka przeglądarki blokuje wyjątki, użyj zaufanego certyfikatu.
+4. Zmiana portu lub listy dostępu przez `./manage.sh lan 192.168.10.20 9443 192.168.10.50/32` zachowuje certyfikat. Zmiana IP generuje nowy certyfikat domyślny. Aby jawnie odnowić certyfikat lub wrócić z własnego do samopodpisanego, dopisz `--renew`. Operacja LAN restartuje wyłącznie panel.
+
+### Własny certyfikat
+
+Do polecenia instalacji lub zmiany LAN można dopisać `--tls` i dwie bezwzględne ścieżki. Przykład aktualizacji certyfikatu na działającym węźle:
+
+```bash
+./manage.sh lan 192.168.10.20 8443 192.168.10.50/32 --tls /root/fullchain.pem /root/server.key
+```
+
+Wymagane są łańcuch PEM z certyfikatem serwera na początku, wpis IP w SAN dla adresu panelu i pasujący klucz PEM bez hasła. Pliki są kopiowane. Po odnowieniu powtórz polecenie. Zmiana IP nie zastąpi własnego certyfikatu samopodpisanym bez wyraźnego polecenia. Skrypt sprawdza parę, przeznaczenie, ważność i adres IP. Zaufanie do wystawcy sprawdza Firefox. Dla zaufanego certyfikatu nie akceptuj wyjątku w razie ostrzeżenia.
+
+Aktualizacja zachowuje istniejący certyfikat, także wydany przez poprzedni lokalny CA. Pierwsza aktualizacja z wersji HTTP wymaga trzech parametrów LAN po `update`. Po niej zapisz konfigurację UPS na zasilaniu sieciowym, aby utworzyć konto powiadomień FSD. Panel utrzymuje jedną sesję przez 30 minut. Po sześciu nieudanych próbach w ciągu minuty kolejne logowania są blokowane.
 
 ## Konfiguracja NUT
 
@@ -104,7 +118,7 @@ Tylko dla czystej instalacji wykonanej przez ten instalator, z zapisem własnoś
 ./manage.sh uninstall --disable-protection --purge-nut
 ```
 
-Wybierz tę opcję od razu zamiast zwykłej deinstalacji. Skrypt sprawdza własność, nieznane pliki i próbę dpkg, usuwa maskę nut-monitor i zarządzane usługi. Usuwa wyłącznie pakiety nut-server oraz nut-client bez autoremove. Pozostawia biblioteki i narzędzia systemowe. Kończy kontrolą czystej instalacji. Usuń także lokalne zaufanie do CA w przeglądarce. Brak zapisu własności w starszej instalacji blokuje automatyczne czyszczenie pakietów.
+Wybierz tę opcję od razu zamiast zwykłej deinstalacji. Skrypt sprawdza własność, nieznane pliki i próbę dpkg, usuwa maskę nut-monitor i zarządzane usługi. Usuwa wyłącznie pakiety nut-server oraz nut-client bez autoremove. Pozostawia biblioteki i narzędzia systemowe. Kończy kontrolą czystej instalacji. Usuń zapisany wyjątek witryny i ewentualne zaufanie do starego lokalnego CA. Brak zapisu własności w starszej instalacji blokuje automatyczne czyszczenie pakietów.
 
 ## Testy
 

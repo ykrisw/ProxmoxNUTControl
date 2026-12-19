@@ -8,7 +8,7 @@ import ssl
 import subprocess
 import sys
 import tempfile
-import urllib.request
+import http.client
 
 ROOT = Path("/etc/pnc")
 PRIVATE = tuple(
@@ -51,111 +51,160 @@ def check(address, port, clients):
 
 
 def identity(directory, address):
-    def openssl(*args):
-        subprocess.run(["openssl", *args], check=True, cwd=directory)
-
-    # The signing key is never retained or installed. Name constraints limit trust to one IP.
-    openssl(
-        "req",
-        "-x509",
-        "-newkey",
-        "ec",
-        "-pkeyopt",
-        "ec_paramgen_curve:P-256",
-        "-nodes",
-        "-keyout",
-        "ca.key",
-        "-out",
-        "ca.crt",
-        "-days",
-        "365",
-        "-subj",
-        f"/CN=PNC {address} Lab CA",
-        "-addext",
-        "basicConstraints=critical,CA:TRUE,pathlen:0",
-        "-addext",
-        "keyUsage=critical,keyCertSign,cRLSign",
-        "-addext",
-        f"nameConstraints=critical,permitted;IP:{address}/255.255.255.255,excluded;DNS:.",
-    )
-    openssl(
-        "req",
-        "-new",
-        "-newkey",
-        "ec",
-        "-pkeyopt",
-        "ec_paramgen_curve:P-256",
-        "-nodes",
-        "-keyout",
-        "server.key",
-        "-out",
-        "server.csr",
-        "-subj",
-        f"/CN={address}",
-    )
-    (directory / "extensions").write_text(
-        f"basicConstraints=critical,CA:FALSE\nsubjectAltName=IP:{address}\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth\n"
-    )
-    openssl(
-        "x509",
-        "-req",
-        "-in",
-        "server.csr",
-        "-CA",
-        "ca.crt",
-        "-CAkey",
-        "ca.key",
-        "-CAcreateserial",
-        "-days",
-        "364",
-        "-extfile",
-        "extensions",
-        "-out",
-        "server.crt",
-    )
-    openssl("verify", "-CAfile", "ca.crt", "-verify_ip", address, "server.crt")
-
-
-def configure(address, port, clients):
-    address, port, clients = check(address, port, clients)
-    with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
-        d = Path(tmp)
-        identity(d, address)
-        (d / "lan.env").write_text(
-            f"PNC_IP={address}\nPNC_PORT={port}\nPNC_CLIENTS={clients}\n"
-        )
-        for name in ("ca.crt", "server.crt", "server.key", "lan.env"):
-            subprocess.run(
-                ["install", "-g", "pnc", "-m640", d / name, ROOT / name], check=True
-            )
-    print(f"https://{address}:{port}/")
+    address = ipaddress.IPv4Address(address)
     subprocess.run(
         [
             "openssl",
-            "x509",
-            "-in",
-            ROOT / "ca.crt",
-            "-noout",
-            "-fingerprint",
-            "-sha256",
+            "req",
+            "-x509",
+            "-newkey",
+            "ec",
+            "-pkeyopt",
+            "ec_paramgen_curve:P-256",
+            "-nodes",
+            "-days",
+            "365",
+            "-keyout",
+            "server.key",
+            "-out",
+            "server.crt",
+            "-subj",
+            f"/CN={address}",
+            "-addext",
+            "basicConstraints=critical,CA:FALSE",
+            "-addext",
+            f"subjectAltName=IP:{address}",
+            "-addext",
+            "keyUsage=critical,digitalSignature",
+            "-addext",
+            "extendedKeyUsage=serverAuth",
+        ],
+        cwd=directory,
+        check=True,
+    )
+
+
+def verify_pair(cert, key, address):
+    if not cert.is_file() or not key.is_file():
+        raise ValueError("Missing certificate or private key")
+    if b"PRIVATE KEY" in cert.read_bytes():
+        raise ValueError("Provide separate certificate and key files")
+    server = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server.load_cert_chain(cert, key, password=lambda: b"")
+    # The operator supplies the trust anchor. Check leaf validity, SAN and TLS purpose.
+    subprocess.run(
+        [
+            "openssl",
+            "verify",
+            "-partial_chain",
+            "-trusted",
+            cert,
+            "-purpose",
+            "sslserver",
+            "-verify_ip",
+            address,
+            cert,
         ],
         check=True,
     )
 
 
-def probe():
-    cfg = dict(
+def options(address, args):
+    if not args or args == ("--renew",):
+        return None
+    if len(args) != 3 or args[0] != "--tls":
+        raise ValueError("Expected --tls /path/fullchain.pem /path/key.pem or --renew")
+    cert, key = map(Path, args[1:])
+    if not cert.is_absolute() or not key.is_absolute():
+        raise ValueError("Use absolute TLS paths")
+    verify_pair(cert, key, address)
+    return cert, key
+
+
+def settings():
+    return dict(
         line.split("=", 1) for line in (ROOT / "lan.env").read_text().splitlines()
     )
-    ctx = ssl.create_default_context(cafile=str(ROOT / "ca.crt"))
-    client = urllib.request.build_opener(
-        urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=ctx)
+
+
+def fingerprint():
+    cfg = settings()
+    print(f"https://{cfg['PNC_IP']}:{cfg['PNC_PORT']}/", flush=True)
+    subprocess.run(
+        [
+            "openssl",
+            "x509",
+            "-in",
+            ROOT / "server.crt",
+            "-noout",
+            "-fingerprint",
+            "-sha256",
+            "-enddate",
+        ],
+        check=True,
     )
-    with client.open(f"https://{cfg['PNC_IP']}:{cfg['PNC_PORT']}/", timeout=3) as r:
-        if b"ProxmoxNUTControl" not in r.read():
+
+
+def configure(address, port, clients, *args):
+    address, port, clients = check(address, port, clients)
+    pair = options(address, args)
+    previous = settings() if (ROOT / "lan.env").exists() else {}
+    custom = previous.get("PNC_TLS") == "custom"
+    with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+        d = Path(tmp)
+        files = ["lan.env"]
+        if pair:
+            for name, src in zip(("server.crt", "server.key"), pair):
+                (d / name).write_bytes(src.read_bytes())
+            custom = True
+        elif args or not previous or (not custom and previous["PNC_IP"] != address):
+            identity(d, address)
+            custom = False
+        if (d / "server.crt").exists():
+            verify_pair(d / "server.crt", d / "server.key", address)
+            files.extend(["server.crt", "server.key"])
+        else:
+            verify_pair(ROOT / "server.crt", ROOT / "server.key", address)
+        (d / "lan.env").write_text(
+            f"PNC_IP={address}\nPNC_PORT={port}\nPNC_CLIENTS={clients}\n"
+            f"PNC_TLS={'custom' if custom else 'generated'}\n"
+        )
+        for name in files:
+            subprocess.run(
+                ["install", "-g", "pnc", "-m640", d / name, ROOT / name], check=True
+            )
+
+
+def probe():
+    cfg = settings()
+    # Trust only the configured leaf for this local probe, including legacy CA-issued leaves.
+    leaf = subprocess.check_output(
+        ["openssl", "x509", "-in", ROOT / "server.crt", "-outform", "DER"]
+    )
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    ctx.load_verify_locations(cadata=leaf)
+    ctx.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
+    conn = http.client.HTTPSConnection(
+        cfg["PNC_IP"], int(cfg["PNC_PORT"]), context=ctx, timeout=3
+    )
+    try:
+        conn.connect()
+        if conn.sock.getpeercert(binary_form=True) != leaf:
+            raise ssl.SSLError("Unexpected server certificate")
+        conn.request("GET", "/")
+        response = conn.getresponse()
+        if response.status != 200 or b"ProxmoxNUTControl" not in response.read():
             raise RuntimeError("Invalid HTTPS response")
+    finally:
+        conn.close()
 
 
 if __name__ == "__main__":
     os.umask(0o077)
-    {"check": check, "configure": configure, "probe": probe}[sys.argv[1]](*sys.argv[2:])
+    if sys.argv[1] == "check":
+        check(*sys.argv[2:5])
+        options(sys.argv[2], tuple(sys.argv[5:]))
+    else:
+        {"configure": configure, "probe": probe, "fingerprint": fingerprint}[
+            sys.argv[1]
+        ](*sys.argv[2:])

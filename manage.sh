@@ -138,8 +138,8 @@ case ${1:-} in
   if getent passwd pnc >/dev/null || getent group pnc >/dev/null; then fail 'Account conflict'; fi
   if [[ $1 == check ]]; then echo 'No conflict detected'; exit 0; fi
   [[ ${2:-} == --clean-host ]] || fail 'Confirm with --clean-host'
-  [[ $# == 5 ]] || fail 'Usage: install --clean-host HOST_IP HTTPS_PORT ADMIN_CIDR'
-  /usr/bin/python3 -I lan.py check "$3" "$4" "$5"
+  [[ $# -ge 5 ]] || fail 'Usage: install --clean-host HOST_IP HTTPS_PORT ADMIN_CIDR'
+  /usr/bin/python3 -I lan.py check "${@:3}"
   apt-get update
   apt-get --no-remove install -y nut-server nut-client python3-flask gunicorn sudo openssl
   command -v upsdrvsvcctl >/dev/null || fail 'NUT 2.8 required'
@@ -151,23 +151,27 @@ case ${1:-} in
   deploy
   touch "$state/owned"
   echo 'nut-server nut-client' > "$state/managed-nut"
-  /usr/bin/python3 -I "$base/lan.py" configure "$3" "$4" "$5"
+  /usr/bin/python3 -I "$base/lan.py" configure "${@:3}"
   password
   systemctl enable --now pnc-guard pnc-web
   ready
+  /usr/bin/python3 -I "$base/lan.py" fingerprint
   ;;
- update|password|uninstall|lan)
+ update|password|uninstall|lan|fingerprint)
   [[ -f $state/owned && ! -L $base && -d $base ]] || fail 'Installation not owned by PNC'
   case $1 in
+    fingerprint) /usr/bin/python3 -I "$base/lan.py" fingerprint ;;
     lan)
-      [[ $# == 4 ]] || fail 'Usage: lan HOST_IP HTTPS_PORT ADMIN_CIDR'
+      [[ $# -ge 4 ]] || fail 'Usage: lan HOST_IP HTTPS_PORT ADMIN_CIDR'
       snapshot=$(mktemp -d "$state/lan.XXXXXX")
       cp -a /etc/pnc/. "$snapshot/"
       systemctl stop pnc-web
-      if /usr/bin/python3 -I "$base/lan.py" configure "$2" "$3" "$4" && systemctl start pnc-web && ready; then
+      if /usr/bin/python3 -I "$base/lan.py" configure "${@:2}" && systemctl start pnc-web && ready; then
         rm -rf "$snapshot"
+        /usr/bin/python3 -I "$base/lan.py" fingerprint
       else
         cp -a "$snapshot/." /etc/pnc/
+        rm -rf "$snapshot"
         systemctl restart pnc-web
         fail 'HTTPS change failed. Previous identity restored.'
       fi ;;
@@ -194,6 +198,7 @@ case ${1:-} in
       ready
       trap - ERR
       rm -rf "$snapshot"
+      /usr/bin/python3 -I "$base/lan.py" fingerprint
       ;;
     uninstall)
       [[ ${2:-} == --disable-protection ]] || fail 'Confirm with --disable-protection'
@@ -223,5 +228,5 @@ case ${1:-} in
       fi
       ;;
   esac ;;
- *) fail 'Usage: manage.sh check|install --clean-host IP PORT ADMIN_CIDR|update|lan IP PORT ADMIN_CIDR|password|uninstall --disable-protection [--purge-nut]' ;;
+ *) fail 'Usage: manage.sh check|install --clean-host IP PORT ADMIN_CIDR [--tls CERT KEY]|update|lan IP PORT ADMIN_CIDR [--tls CERT KEY|--renew]|fingerprint|password|uninstall --disable-protection [--purge-nut]' ;;
 esac

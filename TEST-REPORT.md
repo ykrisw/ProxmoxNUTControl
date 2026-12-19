@@ -1,3 +1,9 @@
+# Poprawka HTTPS względem 07981b5
+
+- Python unittest 55/55, integracja NUT 2.8.1 i ShellCheck przeszły. Nowe testy sprawdzają odcisk serwera, zachowanie i odnowienie certyfikatu, własną parę PEM, błędny klucz, niezgodny IP i odmowę po podmianie certyfikatu w teście gotowości.
+- Firefox ESR 153.5.1 i Gunicorn 23 na prywatnym IPv4 w izolowanym środowisku. Czysty profil bez importu CA pokazał ostrzeżenie. Po zaakceptowaniu wyjątku SHA-256 zapisany dla IP i portu odpowiadał odciskowi instalatora. Po restarcie serwera i Firefoksa ekran logowania otworzył się bez kolejnego ostrzeżenia.
+- Drugi profil z zaufanym testowym wystawcą otworzył panel z własnym certyfikatem bez wyjątku. W obu próbach weryfikacja TLS była aktywna. Użyto symulatora i Firefoksa headless z ograniczeniem izolacji procesów treści opisanym poniżej. Nie wykonano instalacji na PVE.
+
 # Preview 1 — pakiet laboratoryjny HTTPS
 
 Punkt odniesienia to a6a7759. Testy w izolowanym Debianie 13, bez instalowania na hoście PVE.

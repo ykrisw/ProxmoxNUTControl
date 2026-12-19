@@ -25,3 +25,9 @@ Użytkownik potwierdził na działającym serwerze profil qnapups z kontem admin
 ## Próba Preview 2
 
 Na OL wykonaj backup i aktualizację z Preview 1. Sprawdź własną nazwę i certyfikat. Dodaj jednocześnie DSM i QNAP. Porównaj wynik `upsc -l IP_HOSTA`, `upsc NAZWA@IP_HOSTA`, `upsc ups@IP_HOSTA` i `upsc qnapups@IP_HOSTA`. Sprawdź pojedynczy sterownik USB oraz `systemctl status pnc-link`. Po restarcie węzła sprawdź nasłuch i wznowienie odczytów. Zatrzymaj odpytywanie klienta na ponad 30 sekund, sprawdź czerwony status i powrót zielonego po wznowieniu. Zweryfikuj osobno klienta LOGIN i odpytującego bez logowania. Próbę OB, utraty USB i FSD przeprowadź wyłącznie w izolowanym laboratorium z przygotowanym planem zamknięcia. Zapisz wersje klientów i wyniki każdego urządzenia.
+
+## Wyniki użytkownika na Preview 2 z commitu 6b51934
+
+Na PVE 9.3.1 potwierdzono start pnc-link, prawidłowe odczyty fizycznego Eaton Ellipse PRO 1600 i komunikację QuTS hero. QNAP okresowo pytał o ups.test.result, a odpowiedź ERR VAR-NOT-SUPPORTED powodowała błędny czerwony status. Po aktualizacji obserwuj kilka cykli przez ponad 30 sekund. Zatrzymaj ruch klienta, sprawdź rozłączenie po 30 sekundach i powrót zielonego statusu po kolejnym zapytaniu.
+
+TrueNAS SCALE potwierdził uwierzytelnianie i zielony status. Na macOS Apple Silicon UPS Power Monitor odczytywał dane bez uwierzytelniania i odzyskał połączenie po rozłączeniu. Na Windows 11 LTSC 2024 WinNUT Client 2.1.7740.35837 odczytywał dane bez uwierzytelniania i miał zielony status po skorygowaniu reguł zapory LAB. Rzeczywiste wyłączanie awaryjne pozostaje nieprzetestowane.

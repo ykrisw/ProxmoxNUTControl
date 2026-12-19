@@ -257,7 +257,6 @@ function renderStatus(){
   const model=v['device.model']||v['ups.model']||usb.model||''
   put('device',model.toLowerCase().startsWith(make.toLowerCase())?model:[make,model].filter(Boolean).join(' '))
   put('name',s.config.name+' / '+s.config.driver)
-  put('updated',new Date(receivedAt).toLocaleTimeString(en?'en-GB':'pl-PL',{hour12:false}))
   put('status',status?power(status):s.read_error?t(errors[s.read_error]||errors.offline):t('Brak odczytu|No reading'))
   protection()
   put('charge',isFinite(charge)?charge+'%':'—')
@@ -282,7 +281,7 @@ async function refresh(){
   snapshot=s
   if(!s){
     statusError=notice
-    for(const id of ['status','rule','timing','input.voltage','battery.runtime','ups.load','charge','updated'])put(id,'—')
+    for(const id of ['status','rule','timing','input.voltage','battery.runtime','ups.load','charge'])put(id,'—')
     put('guard',t('Ochrona niedostępna|Protection unavailable'))
     $('fill').style.width='0%'
     return
@@ -374,7 +373,14 @@ $('login').onsubmit=async e=>{
   try{await remember(r.token)}catch{message(storageError)}
   await openPanel(r.token)
 }
+function clock(){
+  const now=new Date()
+  const time=now.toTimeString().slice(0,8)
+  if($('updated').textContent!==time)put('updated',time)
+  setTimeout(clock,1000-now.getMilliseconds())
+}
 async function openPanel(value){
+  clock()
   token=value
   $('login').hidden=true
   document.querySelector('main').hidden=$('logout').hidden=false
@@ -437,10 +443,10 @@ function profile(){
   const os=$('os').value
   const fixed=qnap(os)||os==='Synology DSM'
   $('credentials').hidden=fixed
-  $('username').required=os.startsWith('TrueNAS')
+  $('username').required=os==='TrueNAS'
   const hint=qnap(os)?'Odczyt QNAP. Jeżeli firmware wymaga konta admin, ustaw je w Ustawieniach.|QNAP polling. If firmware requires admin, configure that account in Settings.':
     fixed?'Profil DSM · upsmon · tylko secondary. Ogranicz port 3493 na zaporze.|DSM profile · upsmon · secondary only. Restrict port 3493 at the firewall.':
-    os.startsWith('TrueNAS')?'Wymagane konto secondary.|A secondary account is required.':
+    os==='TrueNAS'?'Wymagane konto secondary.|A secondary account is required.':
     'Dla samego odczytu pozostaw oba pola puste.|For read-only polling leave both fields empty.'
   put('profile',alias(os)+'@'+snapshot.config.listen+':3493 · '+t(hint)+(fixed?'':' '+t('Puste hasło zachowuje istniejące konto. Nowe hasło 1–501 znaków A–Z, a–z, 0–9, _, . lub -.|Blank password keeps an existing account. New password 1–501 characters A–Z, a–z, 0–9, _, . or -.')))
 }

@@ -1,3 +1,10 @@
+# Preview 2 względem 6b51934
+
+- Z rozpakowanego archiwum roboczego przeszły 82/82 testy unittest. Sprawdzono stałą granicę 30 sekund, walidację profilu TrueNAS, odczyt dawnych nazw SCALE i CORE oraz odtworzenie kopii z zachowaniem urządzeń i kont. Testy instalacyjne używały atrap usług.
+- Rzeczywisty upsd i upsc 2.8.1 z dummy-ups na loopback. Cztery zapytania GET VAR qnapups ups.test.result przy symulowanych odstępach 25 sekund zwróciły ERR VAR-NOT-SUPPORTED i każde odświeżyło czas komunikacji. Sprawdzono też alias. Nieznany UPS, niedozwolone FSD oraz odrzucone logowanie nie odświeżyły znacznika. Przeszły testy 21 klientów, LOGIN, uprawnień, odłączenia i powrotu sterownika oraz FSD dla wszystkich nazw.
+- Firefox 153.5.1 z testowym HTTPS i symulatorem. Zablokowano odpowiedzi /api/status i potwierdzono kolejne sekundy HH:MM:SS w PL i EN. Przeszły także lista 22 urządzeń, zakładki, formularze, motyw, pierwsze uruchomienie, jednoznakowe hasło TrueNAS, wznowienie sesji po ponownym otwarciu przeglądarki i wymianie procesu Gunicorn oraz wylogowanie. ShellCheck, node --check i git diff --check przeszły.
+- Wyniki użytkownika dla wcześniejszego commitu zapisano w LAB-PVE9.md. Nowej poprawki nie testowano na fizycznym QNAP ani na PVE. Nie wykonywano rzeczywistego wyłączenia urządzeń.
+
 # Preview 2 względem b27c334
 
 ## Wyniki z archiwum

@@ -91,7 +91,7 @@ Aktualizacja zachowuje istniejący certyfikat, także wydany przez poprzedni lok
 
 ## Preview 2 i urządzenia
 
-Aktualizację z Preview 1 wykonaj przy zasilaniu sieciowym poleceniem `./manage.sh update` z rozpakowanego katalogu. Istniejące ustawienia, nazwa UPS, konta, hasła i certyfikat pozostają. Adresów klientów nie da się wywnioskować z samych kont. Wprowadź je w zakładce **Urządzenia**. Nie importujemy obcej konfiguracji.
+Aktualizację z Preview 1 wykonaj przy zasilaniu sieciowym poleceniem `./manage.sh update` z rozpakowanego katalogu. Profile zapisane jako TrueNAS SCALE lub TrueNAS CORE są odczytywane jako TrueNAS z zachowaniem kont i adresów. Istniejące ustawienia, nazwa UPS, konta, hasła i certyfikat pozostają. Adresów klientów nie da się wywnioskować z samych kont. Wprowadź je w zakładce **Urządzenia**. Nie importujemy obcej konfiguracji.
 
 Kreator pojawia się przy pierwszym uruchomieniu bez zapisanej konfiguracji. Później w zakładce **UPS** zmienisz sterownik, skan USB i własną nazwę. **Ustawienia** zawierają adres nasłuchu i konta. **Ochrona Proxmox** dotyczy tylko lokalnego hosta. **Historia** pokazuje ostatnie zdarzenia aplikacji. **Diagnostyka** zawiera identyfikatory, usługi, parametry NUT, dziennik, restart i kopię ustawień.
 
@@ -104,9 +104,9 @@ Kreator pojawia się przy pierwszym uruchomieniu bez zapisanej konfiguracji. Pó
 
 | System | Zachowanie Preview 2 |
 |---|---|
-| QNAP QTS i QuTS hero | Dodanie urządzenia udostępnia `qnapups`. Odczyt bez LOGIN jest możliwy. Nie ma domyślnego hasła QNAP. Jeżeli konkretne oprogramowanie wymaga `admin`, użyj istniejącego konta albo dodaj je z właściwym hasłem w Ustawieniach. Brak zmiennej `ups.test.result` pozostaje widoczny jako brak obsługi. |
+| QNAP QTS i QuTS hero | Dodanie urządzenia udostępnia `qnapups`. Odczyt bez LOGIN jest możliwy. Nie ma domyślnego hasła QNAP. Jeżeli konkretne oprogramowanie wymaga `admin`, użyj istniejącego konta albo dodaj je z właściwym hasłem w Ustawieniach. Odpowiedź `ERR VAR-NOT-SUPPORTED` na poprawne `GET VAR` dla znanego UPS potwierdza komunikację. Klient otrzymuje oryginalny błąd bez zastępczej wartości. |
 | Synology DSM | Alias `ups`. Dla aktywnego profilu LAN, jeśli nie ma własnego konta upsmon ani monuser, powstaje wyłącznie secondary `upsmon` ze znanym hasłem zgodności `secret`. Usługa LAN dopuszcza ten login i wariant `monuser` wyłącznie z adresów DSM. Po usunięciu ostatniego DSM konto automatyczne znika. Ręcznie zdefiniowane konta mają pierwszeństwo i własne hasła. |
-| TrueNAS SCALE i CORE | Własna nazwa UPS, tryb secondary, wymagane konto. |
+| TrueNAS | Własna nazwa UPS, tryb secondary, wymagane konto. |
 | Linux i macOS | Dla klienta upsmon użyj `MONITOR NAZWA@IP 1 LOGIN HASŁO secondary`. Dla upsc wystarczy adres i nazwa. |
 | Windows | Ustaw nazwę UPS i adres serwera w kliencie zgodnym z protokołem NUT, np. WinNUT. |
 | Home Assistant | Integracja NUT do odczytu. Profil nie udostępnia poleceń i nie wymaga tworzenia konta do odczytów. |

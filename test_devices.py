@@ -48,13 +48,26 @@ class Devices(unittest.TestCase):
         files = render(c)
         self.assertEqual(files["ups.conf"].count("driver ="), 1)
         self.assertEqual(files["upsd.conf"], "LISTEN 127.0.0.1 3493\n")
-        self.assertEqual(files["upsd.users"].count("upsmon secondary"), 3)
+        self.assertEqual(files["upsd.users"].count("upsmon secondary"), 2)
         self.assertNotIn("admin", files["upsd.users"])
         self.assertNotIn("FSD", files["upsd.users"])
         self.assertNotIn("secret", json.dumps(cfg))
         c = edit_device(c, dict(old=cfg["dsm"][0]))
         self.assertNotIn("[upsmon]", render(c)["upsd.users"])
         self.assertNotIn("ups", routes(c)["names"])
+
+    def test_saved_truenas(self):
+        for label in ("TrueNAS SCALE", "TrueNAS CORE"):
+            cfg = edit_device(BASE, device(2, "TrueNAS", "nas", "x"))
+            cfg["devices"][0]["os"] = label
+            raw = json.dumps(cfg)
+            self.c.config.write_text(raw)
+            self.c.backup.write_text(raw)
+            self.assertEqual(self.c.status()["config"]["devices"][0]["os"], "TrueNAS")
+            self.assertEqual(self.c.config.read_text(), raw)
+            self.c.request("restore", {})
+            cfg["devices"][0]["os"] = "TrueNAS"
+            self.assertEqual(self.c.read(), cfg)
 
     def test_reuse(self):
         c = {**BASE, "users": {"admin": "abcd", "backup": "z"}}
@@ -79,10 +92,10 @@ class Devices(unittest.TestCase):
         self.assertNotIn("abcdef", json.dumps(self.c.status()))
 
     def test_account_lifecycle(self):
-        d = device(2, "TrueNAS SCALE", "nas", "a")
+        d = device(2, "TrueNAS", "nas", "a")
         self.c.request("device", d)
         self.c.request("backup", {})
-        self.c.request("device", device(3, "TrueNAS CORE", "nas", "", d["ip"]))
+        self.c.request("device", device(3, "TrueNAS", "nas", "", d["ip"]))
         self.assertEqual(self.c.read()["users"], {"nas": "a"})
         self.c.request("device", dict(old="192.168.8.3"))
         self.assertEqual(self.c.read()["users"], {})
@@ -99,7 +112,9 @@ class Devices(unittest.TestCase):
             device(3, "Bogus"),
             device(3, "QNAP QTS", "foo", "123"),
             device(3, "Linux", "pnc_notify", "x"),
-            device(3, "TrueNAS CORE"),
+            device(3, "TrueNAS"),
+            device(3, "TrueNAS CORE", "nas", "x"),
+            device(3, "TrueNAS SCALE", "nas", "x"),
             {**device(3), "ip": "127.0.0.1"},
             {**device(3), "name": "bad\nname"},
             {**device(3), "owned": True},

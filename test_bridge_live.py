@@ -1,6 +1,7 @@
 """Run via test-nut.sh against its isolated Debian upsd instance."""
 
 import asyncio, sys
+from unittest.mock import patch
 from bridge import Bridge
 
 
@@ -75,6 +76,22 @@ async def main(stage):
                 response[:42],
             )
 
+        # Only advance the observation clock. TCP and upsd are real.
+        with patch("bridge.time") as clock:
+            for instant in (100, 125, 150, 175):
+                clock.monotonic.return_value = instant
+                await query("GET VAR qnapups ups.test.result", "ERR VAR-NOT-SUPPORTED")
+                assert bridge.seen[ip] == [instant, "NUT"]
+        bridge.seen.clear()
+        await query("GET VAR custom ups.test.result", "ERR VAR-NOT-SUPPORTED")
+        assert bridge.seen.pop(ip)[1] == "NUT"
+        await query("GET VAR unknown ups.test.result", "ERR")
+        await query("FSD qnapups", "ERR")
+        await query("USERNAME missing_user", "OK")
+        await query("PASSWORD invalid", "OK")
+        await query("LOGIN qnapups", "ERR ACCESS-DENIED")
+        assert ip not in bridge.seen
+        print("QNAP unsupported variable and rejected commands PASS")
         await query("GET VAR ups battery.charge", 'VAR ups battery.charge "42"')
         writer.close()
         await writer.wait_closed()

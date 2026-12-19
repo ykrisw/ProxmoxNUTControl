@@ -31,8 +31,7 @@ SYSTEMS = (
     "QNAP QTS",
     "QNAP QuTS hero",
     "Synology DSM",
-    "TrueNAS SCALE",
-    "TrueNAS CORE",
+    "TrueNAS",
     "Windows",
     "macOS",
     "Linux",
@@ -62,6 +61,18 @@ def routes(c):
     )
 
 
+def saved_config(c):
+    # Accept legacy labels only when loading our own files.
+    if isinstance(c, dict) and isinstance(c.get("devices"), list):
+        for device in c["devices"]:
+            if isinstance(device, dict) and device.get("os") in (
+                "TrueNAS SCALE",
+                "TrueNAS CORE",
+            ):
+                device["os"] = "TrueNAS"
+    return validate(c)
+
+
 def validate_devices(c):
     devices = c.get("devices", [])
     check(isinstance(devices, list) and len(devices) <= 64)
@@ -88,7 +99,7 @@ def validate_devices(c):
         check(not d["owned"] or d["user"])
         if d["os"] in FIXED:
             check(not d["user"])
-        if d["os"] in SYSTEMS[3:5]:
+        if d["os"] == "TrueNAS":
             check(d["user"])
         if d["os"] == FIXED[2]:
             check(
@@ -450,7 +461,7 @@ class Control:
 
     def read(self):
         return (
-            validate(json.loads(self.config.read_text()))
+            saved_config(json.loads(self.config.read_text()))
             if self.config.exists()
             else DEFAULT
         )
@@ -516,7 +527,7 @@ class Control:
         previous = transaction["files"]
         old = transaction["config"]
         if old is not None:
-            validate(old)
+            saved_config(old)
         check(previous.keys() == render(DEFAULT).keys())
         for name, v in previous.items():
             path = self.nut / name
@@ -624,7 +635,7 @@ class Control:
             elif action == "backup" and self.config.exists():
                 write(self.backup, json.dumps(c))
             elif action == "restore":
-                self.apply(json.loads(self.backup.read_text()))
+                self.apply(saved_config(json.loads(self.backup.read_text())))
             elif action == "restart" and self.config.exists():
                 self.restart(c)
             elif action == "simulate" and self.demo:

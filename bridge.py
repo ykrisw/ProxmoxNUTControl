@@ -135,9 +135,16 @@ class Bridge:
                 listing = True
             if not listing or line.startswith((b"END LIST ", b"ERR ")):
                 break
-        if request.startswith((b"GET ", b"LIST ", b"LOGIN ")) and not line.startswith(
-            b"ERR "
-        ):
+        # A routed GET VAR can confirm contact even without a sensor value.
+        if line.startswith(b"ERR "):
+            if (
+                alias in self.names
+                and line.rstrip(b"\r\n") == b"ERR VAR-NOT-SUPPORTED"
+                and request.startswith(b"GET VAR " + self.physical + b" ")
+                and len(request.split()) == 4
+            ):
+                self.record(ip, "NUT")
+        elif request.startswith((b"GET ", b"LIST ", b"LOGIN ")):
             self.record(ip, "LOGIN" if request.startswith(b"LOGIN ") else "NUT")
 
     async def handle(self, client, out):

@@ -1,7 +1,7 @@
 #!/bin/bash
 set -eu
 cd "$(dirname "$0")"
-source .venv/bin/activate
+export PATH="$PWD/.venv/bin:$PATH"
 unset PNC_HOST
 if [[ ! -f .demo/admin ]]; then
   python -c 'import secrets,app; from control import write; app.password.parent.mkdir(mode=0o700,exist_ok=True); write(app.password,app.generate_password_hash(secrets.token_urlsafe(32)))'

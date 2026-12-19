@@ -6,6 +6,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from control import Control, DRIVERS
 
 app = Flask(__name__)
+app.config["TRUSTED_HOSTS"] = ["127.0.0.1", "localhost", "[::1]"]
 app.config["MAX_CONTENT_LENGTH"] = 16384
 live = os.getenv("PNC_HOST") == "yes"
 password = Path("/etc/pnc/admin") if live else Path(".demo/admin")
@@ -32,9 +33,18 @@ def index():
 
 @app.post("/api/<action>")
 def api(action):
+    if request.headers.get(
+        "Origin", request.host_url.rstrip("/")
+    ) != request.host_url.rstrip("/"):
+        abort(403)
+    if request.headers.get("Sec-Fetch-Site") == "cross-site":
+        abort(403)
     if not request.is_json:
         abort(415)
-    data = request.get_json()
+    try:
+        data = request.get_json()
+    except RecursionError:
+        abort(400)
     now = time.monotonic()
     if action == "login":
         while attempts and attempts[0] < now - 60:
@@ -42,10 +52,13 @@ def api(action):
         if len(attempts) >= 6:
             abort(429)
         attempts.append(now)
-        if not isinstance(data, str) or not check_password_hash(
-            password.read_text().strip(), data
+        if (
+            not isinstance(data, str)
+            or len(data) > 256
+            or not check_password_hash(password.read_text().strip(), data)
         ):
             abort(401)
+        attempts.pop()
         token = secrets.token_urlsafe(32)
         sessions.clear()
         sessions[token] = now + 1800
@@ -71,11 +84,18 @@ def api(action):
             input=json.dumps([action, data]),
             text=True,
             capture_output=True,
-            timeout=300,
+            timeout=640,
             check=True,
         )
         return json.loads(result.stdout)
-    except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError):
+    except (
+        RecursionError,
+        ValueError,
+        KeyError,
+        TypeError,
+        OSError,
+        subprocess.SubprocessError,
+    ):
         return {"error": "operation failed"}, 400
 
 
@@ -85,6 +105,6 @@ if __name__ == "__main__" and sys.argv[1:] == ["password"]:
 
     password.parent.mkdir(mode=0o700, exist_ok=True)
     p = getpass("Admin password (12+): ")
-    if len(p) < 12 or p != getpass("Repeat: "):
+    if not 12 <= len(p) <= 256 or p != getpass("Repeat: "):
         sys.exit("Invalid password")
     write(password, generate_password_hash(p, method="pbkdf2:sha256:1000000"))

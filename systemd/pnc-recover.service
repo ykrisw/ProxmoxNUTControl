@@ -1,0 +1,16 @@
+[Unit]
+Description=Restore interrupted ProxmoxNUTControl configuration
+Before=nut-driver-enumerator.service nut-driver-enumerator.path nut-driver.target nut-server.service pnc-web.service pnc-guard.service
+ConditionPathExists=/var/lib/pnc/pending.json
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /opt/pnc/control.py recover
+NoNewPrivileges=yes
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/etc/nut /var/lib/pnc
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

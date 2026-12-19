@@ -1,7 +1,7 @@
 # ProxmoxNUTControl · Preview 1
 
 Panel PL/EN dla jednego UPS USB na samodzielnym węźle Proxmox VE.
-Wersja laboratoryjna. Nie instalować na produkcji. [Architektura](ARCHITECTURE.md) · [Raport testów](TEST-REPORT.md)
+Wersja laboratoryjna po przeglądzie Preview 1. Nie instalować na produkcji. [Architektura](ARCHITECTURE.md) · [Raport testów](TEST-REPORT.md)
 
 ## Symulator bez roota
 
@@ -16,9 +16,8 @@ python3 -m venv .venv
 ```
 
 Otwórz na tej samej maszynie `http://127.0.0.1:8099` lub użyj tunelu SSH.
-Hasło ma co najmniej 12 znaków. Brak domyślnego hasła. Zmiana hasła wymaga
-ponownego logowania, a restart panelu unieważnia wszystkie sesje. Pliki
-symulacji trafiają do .demo. Uruchom tylko jedną kopię. Ctrl+C kończy demo.
+Hasło administratora ma 12–256 znaków. Brak domyślnego hasła. Po zmianie hasła w demo uruchom panel ponownie, aby unieważnić sesje. Pliki
+symulacji trafiają do .demo. Uruchom tylko jedną kopię. Używaj adresu 127.0.0.1 lub localhost. Panel sprawdza Host i Origin. Ctrl+C kończy demo.
 
 W kreatorze wykryj symulowany sterownik, wybierz QNAP, zostaw lokalny adres,
 ustaw 10 sekund i tryb czasowy. Po zapisaniu zasymuluj zanik i powrót
@@ -27,10 +26,10 @@ pojawić się pojedynczy wpis SIM POWER OFF. Symulator nie otwiera portu NUT.
 
 ## Instalacja natywna wyłącznie na czystym węźle testowym
 
-Docelowa platforma to PVE 9 / Debian 13, systemd i NUT 2.8.1. Wymagany
+Docelowa platforma to samodzielny węzeł PVE 9 / Debian 13, systemd i NUT 2.8.1. Wymagany
 jest działający pve-guests.service, skonfigurowane repozytoria APT i
 dostęp do konsoli. Zweryfikuj źródła przed uruchomieniem jako root.
-Nie stosuj na klastrach HA. Nie instaluj na węźle ze skonfigurowanym NUT.
+Instalator odmawia pracy przy obecności konfiguracji Corosync. Nie instaluj na węźle ze skonfigurowanym NUT.
 
 ```bash
 ./manage.sh check
@@ -38,7 +37,7 @@ Nie stosuj na klastrach HA. Nie instaluj na węźle ze skonfigurowanym NUT.
 systemctl status pnc-web pnc-guard
 ```
 
-Kontrola przerywa instalację przy wykryciu standardowych pakietów lub katalogów
+Przed instalacją zapoznaj się z [procedurą prób](LAB-PVE9.md). Kontrola przerywa instalację przy wykryciu standardowych pakietów lub katalogów
 NUT, procesu upsd, zajętego portu albo kolizji plików aplikacji. Nie ma migracji.
 Instalator pobiera pakiety Debiana, zakłada konto pnc, ograniczoną regułę
 sudo, instaluje aplikację w /opt/pnc i pyta o hasło. Maskuje nut-monitor,
@@ -56,10 +55,21 @@ w ciągu minuty jest blokowana.
 4. Na komputerze klienckim sprawdź `upsc qnapups@HOST:3493`. W kliencie NUT dla Windows, macOS, Linux lub TrueNAS podaj ten sam identyfikator, host i port. Przykład dla upsmon 2.8 to `MONITOR qnapups@HOST 1 NAZWA HASŁO secondary`. Na QNAP wybierz sieciowy UPS i podaj IP. Wymagania dotyczące kont zależą od firmware. Klientów skonfiguruj do samodzielnej reakcji na OB/LB. Preview nie rozsyła FSD po przekroczeniu własnych progów.
 5. Sprawdź zamykanie każdego gościa, ustawienia kolejności i limity czasu PVE oraz obsługę ACPI lub QEMU Guest Agent. Pozostaw rezerwę na wyłączenie gości i hosta. Dopiero wtedy wybierz próg czasowy (5–86400 s), poziom (1–100%), dowolny warunek lub oba. Przy aktywnej awarii zapis lub przywrócenie może skutkować natychmiastowym wyłączeniem.
 
+## Utrata łączności i restart
+
+Przy braku wiarygodnego odczytu ochrona **nie wyłącza hosta**. Czas od ostatniego
+potwierdzonego początku OB biegnie dalej. Powrót OL anuluje odliczanie. Powrót OB
+może wywołać natychmiastowe wyłączenie po drugim potwierdzeniu. Jeżeli podczas
+przerwy zasilanie powróciło i ponownie zanikło, program nie może odróżnić tych
+zdarzeń. Długotrwały brak łączności może doprowadzić do rozładowania baterii.
+Restart ochrony zachowuje czas OB w tym samym uruchomieniu systemu. Po restarcie
+hosta czas liczony jest od pierwszego nowego OB. Ochrona nie jest aktywna, dopóki
+pve-guests nie działa. Testuj z odpowiednim zapasem energii.
+
 ## Utrzymanie
 
 - Diagnostyka udostępnia restart NUT i jedną lokalną kopię ustawień (w tym haseł NUT) w /var/lib/pnc/backup.json. Kolejna kopia ją zastępuje. Przywracanie ponownie waliduje i stosuje ustawienia. Kopia nie zawiera hasła administratora ani dziennika. Pliki konfiguracyjne zawierają jawne sekrety, chroń również kopie dysku.
-- Z katalogu sprawdzonej nowej wersji wykonaj jako root `./manage.sh update`. Zachowuje konfigurację, restartuje usługi aplikacji i zeruje odliczanie. Używaj wyłącznie na zasilaniu sieciowym. Aktualizacje pakietów systemowych obsługuje APT.
+- Z katalogu sprawdzonej nowej wersji wykonaj jako root `./manage.sh update`. Zachowuje konfigurację i restartuje usługi aplikacji. Przy skonfigurowanym UPS wymaga potwierdzonego zasilania sieciowego. Przy błędzie wdrożenia podejmuje próbę przywrócenia poprzedniej wersji. Aktualizacje pakietów systemowych obsługuje APT.
 - `./manage.sh password` zmienia hasło i restartuje panel. Logi usług sprawdzisz przez `journalctl -u pnc-web -u pnc-guard -u nut-server`.
 - `./manage.sh uninstall --disable-protection` usuwa panel, ochronę, konto, regułę sudo i hasło administratora. Pozostawia NUT z dostępem sieciowym, maskę nut-monitor oraz dane /var/lib/pnc i /etc/nut. Zaplanuj zastępczą ochronę i wyłącz dostęp klientów, jeśli nie jest potrzebny. Ponowna czysta instalacja wykryje te pozostałości.
 

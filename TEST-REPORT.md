@@ -1,4 +1,20 @@
-# Preview 1 — raport walidacji
+# Preview 1 — wyniki po przeglądzie
+
+Punkt odniesienia to zachowany commit 2b311ef. Poniższe próby przeprowadzono w izolowanym środowisku Debian 13, bez połączenia z hostem PVE.
+
+| Próba | Wynik |
+|---|---|
+| unittest | 40/40, 0 pominiętych. 12 pierwotnych, 24 dodatkowe dla panelu i mechanizmu ochrony, 4 dla zarządzania instalacją |
+| Kontrola dostępu | Odrzucenie obcego Host i Origin, żądań bez sesji lub po wygaśnięciu, limitów logowania i rozmiaru, kontrola nagłówków |
+| NUT 2.8.1 | Rzeczywiste dummy-ups, upsd, upsc i gniazdo TCP. LIST UPS zawiera qnapups. Niepoprawne hasło odrzucone. LOGIN secondary działa, PRIMARY odrzucone. Po zatrzymaniu sterownika brak ważnego odczytu, po wznowieniu przejście z OB 42% do OL 55% |
+| Ochrona | Restart procesu, nowy identyfikator startu hosta, brak komunikacji, powrót OL, ponowienie po błędzie, blokada zapisu, przerwane zastosowanie i odtworzenie. Restart hosta i wyłączenie PVE symulowane |
+| Instalacja | Skrypt w katalogu tymczasowym z zastąpionymi ścieżkami i atrapami poleceń systemowych. Konflikty portu, katalogu, klastra, aktualizacja, wymuszony rollback i usunięcie aplikacji przeszły |
+| Kontrola statyczna | ShellCheck, node --check, visudo -cf -, Gunicorn 23 --check-config, systemd-analyze --user verify czterech jednostek aplikacji wraz z jednostkami NUT i dodatkami. Użyto ścieżek do tymczasowo rozpakowanych pakietów |
+| Interfejs | Ponowiono scenariusz mobilny w Firefox ESR 153.5.1 i Chromium 156. Asercje przeszły z ograniczeniami izolacji opisanymi poniżej |
+
+Nie wykonano instalacji pakietów na PVE, fizycznego restartu, prób USB na sprzęcie ani prób z urządzeniami NAS. [Plan prób na PVE 9](LAB-PVE9.md).
+
+## Wyniki pierwotnego commitu 2b311ef
 
 Środowisko izolowane Debian 13, Python 3.12.14. Bez połączenia z produkcyjnym
 Proxmoxem. Nie wykonano rzeczywistego polecenia wyłączenia.

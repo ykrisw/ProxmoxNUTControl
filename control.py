@@ -28,6 +28,7 @@ def check(ok):
 
 def validate(c):
     check(isinstance(c, dict) and c.keys() == DEFAULT.keys())
+    check(isinstance(c["name"], str))
     check(
         re.fullmatch("[A-Za-z][A-Za-z0-9_-]{0,30}", c["name"])
         and c["name"].lower() != "global"
@@ -35,17 +36,22 @@ def validate(c):
     check(
         c["driver"] in DRIVERS and c["mode"] in ("off", "time", "charge", "any", "both")
     )
+    check(isinstance(c["listen"], str))
     ip = ipaddress.IPv4Address(c["listen"])
     check(
         str(ip) == c["listen"]
+        and (not ip.is_loopback or c["listen"] == "127.0.0.1")
+        and not c["listen"].startswith("0.")
         and not (ip.is_unspecified or ip.is_multicast or ip.is_reserved)
     )
     for k, a, b in [("seconds", 5, 86400), ("level", 1, 100)]:
         check(type(c[k]) is int and a <= c[k] <= b)
     check(isinstance(c["users"], dict) and len(c["users"]) <= 32)
+    check(len({u.lower() for u in c["users"]}) == len(c["users"]))
     for u, p in c["users"].items():
         check(
-            re.fullmatch("[a-zA-Z][a-zA-Z0-9_-]{0,30}", u)
+            isinstance(p, str)
+            and re.fullmatch("[a-zA-Z][a-zA-Z0-9_-]{0,30}", u)
             and u.lower() != "global"
             and re.fullmatch("[a-zA-Z0-9_.-]{12,80}", p)
         )
@@ -80,6 +86,19 @@ def detect(raw):
     ]
 
 
+def require_local(address):
+    if address == "127.0.0.1":
+        return
+    interfaces = json.loads(run("ip", "-j", "-4", "address", "show", "up"))
+    check(
+        any(
+            entry.get("local") == address
+            for interface in interfaces
+            for entry in interface.get("addr_info", [])
+        )
+    )
+
+
 def write(path, data, hostfile=False):
     fd, tmp = tempfile.mkstemp(dir=path.parent)
     try:
@@ -93,13 +112,17 @@ def write(path, data, hostfile=False):
             os.chown(tmp, 0, grp.getgrnam("nut").gr_gid)
             os.chmod(tmp, 0o640)
         os.replace(tmp, path)
+        directory = os.open(path.parent, os.O_DIRECTORY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
     finally:
         Path(tmp).unlink(missing_ok=True)
 
 
 def decision(c, status, charge, elapsed):
-    flags = status.split()
-    if "OB" not in flags or "OL" in flags or "OFF" in flags:
+    if source(status) != "battery":
         return False
     timer = elapsed >= c["seconds"]
     low = charge is not None and 0 <= charge <= c["level"]
@@ -117,9 +140,15 @@ class Control:
         self.config = self.root / "config.json"
         self.backup = self.root / "backup.json"
         self.sim = self.root / "sim.json"
+        self.state = (self.root if self.demo else Path("/run/pnc-guard")) / "state"
+        self.pending = self.root / "pending.json"
 
     def read(self):
-        return json.loads(self.config.read_text()) if self.config.exists() else DEFAULT
+        return (
+            validate(json.loads(self.config.read_text()))
+            if self.config.exists()
+            else DEFAULT
+        )
 
     def log(self, event):
         with (self.root / "events").open("a") as f:
@@ -146,42 +175,80 @@ class Control:
         run("systemctl", "restart", "nut-driver-enumerator.service", timeout=60)
         run("systemctl", "restart", "nut-driver.target", timeout=60)
         run("systemctl", "restart", "nut-server", timeout=60)
-        for i in range(12):
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
             try:
-                if self.sample(c).get("ups.status"):
+                if self.sample(c).get("ups.status") and (
+                    c["listen"] == "127.0.0.1"
+                    or "ups.status:"
+                    in run("upsc", c["name"] + "@" + c["listen"], timeout=3)
+                ):
                     return
             except subprocess.SubprocessError:
                 pass
             time.sleep(1)
         raise ValueError("UPS offline")
 
+    def recover(self, restart=True):
+        if not self.pending.exists():
+            return
+        transaction = json.loads(self.pending.read_text())
+        previous = transaction["files"]
+        old = transaction["config"]
+        if old is not None:
+            validate(old)
+        check(previous.keys() == render(DEFAULT).keys())
+        for name, v in previous.items():
+            path = self.nut / name
+            if v is None:
+                path.unlink(missing_ok=True)
+            else:
+                write(path, v, not self.demo)
+        if old is None:
+            self.config.unlink(missing_ok=True)
+        else:
+            write(self.config, json.dumps(old))
+        self.pending.unlink()
+        self.log("ROLLBACK")
+        if restart:
+            if self.config.exists():
+                self.restart(self.read())
+            elif not self.demo:
+                run("systemctl", "stop", "nut-server", "nut-driver.target")
+
     def apply(self, c):
         files = render(c)
-        old = self.read()
+        if not self.demo:
+            require_local(c["listen"])
+        self.recover()
         previous = {
-            p: p.read_text() if p.exists() else None
-            for p in (self.nut / k for k in files)
+            name: (self.nut / name).read_text() if (self.nut / name).exists() else None
+            for name in files
         }
+        write(
+            self.pending,
+            json.dumps(
+                dict(
+                    files=previous, config=self.read() if self.config.exists() else None
+                )
+            ),
+        )
         try:
-            for k, v in files.items():
-                write(self.nut / k, v, not self.demo)
+            for name, v in files.items():
+                write(self.nut / name, v, not self.demo)
             self.restart(c)
             write(self.config, json.dumps(c))
         except Exception:
-            for p, v in previous.items():
-                if v is None:
-                    p.unlink(missing_ok=True)
-                else:
-                    write(p, v, not self.demo)
-            self.log("ROLLBACK")
-            if self.config.exists():
-                self.restart(old)
-            elif not self.demo:
-                run("systemctl", "stop", "nut-server", "nut-driver.target")
+            self.recover()
             raise
+        self.pending.unlink()
         self.log("APPLY " + c["name"])
 
     def request(self, action, data):
+        check(
+            action in ("status", "scan", "save", "backup", "restore", "restart")
+            or (action == "simulate" and self.demo)
+        )
         if action == "status":
             return self.status()
         if action == "scan":
@@ -192,9 +259,14 @@ class Control:
             }
         with (self.root / "lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self.recover()
             c = self.read()
             if action == "save":
-                check(isinstance(data, dict) and isinstance(data.get("users"), dict))
+                check(
+                    isinstance(data, dict)
+                    and isinstance(data.get("users"), dict)
+                    and all(isinstance(p, str) for p in data["users"].values())
+                )
                 data["users"] = {
                     u: p or c["users"].get(u) for u, p in data["users"].items()
                 }
@@ -253,19 +325,22 @@ class Control:
                 "15",
                 "--no-pager",
             ).splitlines()
-        state = self.root / "state"
+        state = self.state
+        heartbeat = None
+        try:
+            if 0 <= time.time() - state.stat().st_mtime < 15:
+                heartbeat = json.loads(state.read_text())
+        except (OSError, ValueError):
+            pass
         return dict(
             config={**c, "users": list(c["users"])},
             configured=self.config.exists(),
+            recovery_pending=self.pending.exists(),
             backup=self.backup.exists(),
             values=values,
             events=events,
             services=services,
-            guard=(
-                json.loads(state.read_text())
-                if state.exists() and time.time() - state.stat().st_mtime < 15
-                else None
-            ),
+            guard=heartbeat,
         )
 
 
@@ -278,64 +353,130 @@ def shutdown(control):
     run("systemctl", "poweroff", "--no-block")
 
 
+def source(status):
+    flags = set(status.split())
+    if flags & {"OFF", "CAL", "BYPASS", "WAIT", "STALE"} or (
+        ("OB" in flags) == ("OL" in flags)
+    ):
+        return "unknown"
+    return "battery" if "OB" in flags else "mains"
+
+
+def level(values):
+    try:
+        return float(values.get("battery.charge", ""))
+    except (TypeError, ValueError):
+        return None
+
+
+class Watchdog:
+    """A monotonic timestamp is comparable only within a single kernel boot."""
+
+    def __init__(self, control, boot=None):
+        self.control = control
+        self.boot = boot or Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+        self.path = control.root / "outage"
+        self.last = None
+        self.fired = False
+        self.name = self.since = None
+        if self.path.exists():
+            try:
+                boot, name, since = json.loads(self.path.read_text())
+                if boot == self.boot and 0 <= since <= time.monotonic():
+                    self.name, self.since = name, since
+            except (ValueError, TypeError):
+                control.log("INVALID OUTAGE STATE")
+
+    def observe(self, name, status, now):
+        state = source(status)
+        if self.last != (name, state):
+            self.control.log("UPS " + (status if state != "unknown" else "UNKNOWN"))
+            self.last = (name, state)
+        if self.name != name or state == "mains":
+            self.name = name
+            self.since = None
+            self.fired = False
+            self.path.unlink(missing_ok=True)
+        if state == "battery" and self.since is None:
+            self.since = now
+            write(self.path, json.dumps([self.boot, name, now]))
+        return state
+
+    def tick(self):
+        ctl = self.control
+        if ctl.pending.exists():
+            # A dead writer releases its flock. Never race a running update.
+            with (ctl.root / "lock").open("a") as lock:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    return
+                if ctl.pending.exists():
+                    if ctl.demo:
+                        ctl.recover()
+                    else:
+                        # This unit can write /etc/nut, unlike the watchdog.
+                        run("systemctl", "start", "--no-block", "pnc-repair.service")
+                    return
+        c = ctl.read()
+        try:
+            values = ctl.sample(c) if ctl.config.exists() else {}
+        except (OSError, subprocess.SubprocessError, UnicodeError):
+            values = {}
+        now = time.monotonic()
+        status = values.get("ups.status", "")
+        state = self.observe(c["name"], status, now)
+        elapsed = int(now - self.since) if self.since is not None else 0
+        if not self.fired and decision(c, status, level(values), elapsed):
+            with (ctl.root / "lock").open("a") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                if ctl.read() != c or ctl.pending.exists():
+                    return
+                fresh = ctl.sample(c)
+                status = fresh.get("ups.status", "")
+                state = self.observe(c["name"], status, time.monotonic())
+                if decision(c, status, level(fresh), elapsed):
+                    shutdown(ctl)
+                    self.fired = True
+        write(
+            ctl.state,
+            json.dumps(
+                dict(
+                    source=state,
+                    elapsed=elapsed if self.since is not None else 0,
+                    fired=self.fired,
+                )
+            ),
+        )
+
+
 def guard(control):
-    since = last = None
-    fired = False
+    monitor = Watchdog(control)
     while True:
         try:
-            c = control.read()
-            v = control.sample(c) if control.config.exists() else {}
-            status = v.get("ups.status", "")
-            if last != (c["name"], status):
-                control.log("UPS " + (status or "?"))
-                if last and last[0] != c["name"]:
-                    since = None
-                last = (c["name"], status)
-            if (
-                "OB" not in status.split()
-                or "OL" in status.split()
-                or "OFF" in status.split()
-            ):
-                since = None
-                fired = False
-            elif since is None:
-                since = time.monotonic()
-            elapsed = int(time.monotonic() - since) if since is not None else 0
-            try:
-                charge = float(v.get("battery.charge", ""))
-            except ValueError:
-                charge = None
-            if not fired and decision(c, status, charge, elapsed):
-                # Do not act on an old sample after a configuration or mains change.
-                with (control.root / "lock").open("a") as lock:
-                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    if control.read() != c:
-                        continue
-                    fresh = control.sample(c)
-                    try:
-                        current = float(fresh.get("battery.charge", ""))
-                    except ValueError:
-                        current = None
-                    if not decision(c, fresh.get("ups.status", ""), current, elapsed):
-                        since = None
-                        continue
-                    shutdown(control)
-                fired = True
-            write(
-                control.root / "state", json.dumps(dict(elapsed=elapsed, fired=fired))
-            )
-        except (OSError, ValueError, subprocess.SubprocessError) as exc:
-            since = None
+            monitor.tick()
+        except (OSError, ValueError, TypeError, subprocess.SubprocessError) as exc:
             print(type(exc).__name__, file=sys.stderr, flush=True)
-            (control.root / "state").unlink(missing_ok=True)
+            control.state.unlink(missing_ok=True)
         time.sleep(2)
 
 
 if __name__ == "__main__":
     if sys.argv[1:] == ["guard"]:
         guard(Control())
+    elif sys.argv[1:] in (["recover"], ["repair"]):
+        ctl = Control()
+        with (ctl.root / "lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            ctl.recover(restart=sys.argv[1] == "repair")
     elif sys.argv[1:] == ["demo"]:
         guard(Control(".demo"))
+    elif sys.argv[1:] == ["preflight"]:
+        ctl = Control()
+        check(not ctl.pending.exists())
+        if ctl.config.exists():
+            cfg = ctl.read()
+            check(source(ctl.sample(cfg).get("ups.status", "")) == "mains")
     elif sys.argv[1:] == ["rpc"]:
         action, data = json.loads(sys.stdin.buffer.read(32768))
         print(json.dumps(Control().request(action, data)))

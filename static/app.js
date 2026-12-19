@@ -64,13 +64,17 @@ function load(c){
 async function refresh(){
   if(!token||busy)return
   const s=await api('status')
-  if(!s){put('status','?');return}
+  if(!s){
+    for(const id of ['status','guard','input.voltage','battery.runtime','ups.load','charge','updated'])put(id,'—')
+    $('fill').style.width='0%'
+    return
+  }
   if(!initialized)load(s.config)
   const v=s.values, status=v['ups.status']||'', charge=Number(v['battery.charge'])
   put('name',s.config.name+' / '+s.config.driver)
   put('updated',new Date().toLocaleTimeString())
   put('status',status.includes('OB')?t('Praca na baterii|On battery'):status.includes('OL')?t('Zasilanie sieciowe|On mains'):status||t('Brak odczytu|No data'))
-  put('guard',!s.configured?t('Uruchom kreator konfiguracji|Run setup wizard'):!s.guard?t('Brak sygnału ochrony|No guard heartbeat'):t('Ochrona|Protection')+' · '+s.config.mode+' · '+s.guard.elapsed+' s')
+  put('guard',s.recovery_pending?t('Wymagane odzyskanie konfiguracji|Pending recovery'):!s.configured?t('Uruchom kreator konfiguracji|Run setup wizard'):!s.guard?t('Brak sygnału ochrony|No guard heartbeat'):s.guard.source==='unknown'?t('Nieznany stan UPS · wyłączenie wstrzymane|Unknown UPS state · shutdown suspended'):t('Ochrona|Protection')+' · '+s.config.mode+' · '+s.guard.elapsed+' s')
   put('charge',isFinite(charge)?charge+'%':'—')
   $('fill').style.width=(isFinite(charge)?Math.min(100,Math.max(0,charge)):0)+'%'
   $('fill').classList.toggle('ob',status.includes('OB'))

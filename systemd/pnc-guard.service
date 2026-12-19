@@ -3,6 +3,7 @@ Description=ProxmoxNUTControl power protection
 After=nut-server.service pve-guests.service
 
 [Service]
+RuntimeDirectory=pnc-guard
 ExecStart=/usr/bin/python3 -I /opt/pnc/control.py guard
 Restart=always
 RestartSec=3

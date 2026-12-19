@@ -1,0 +1,13 @@
+[Unit]
+Description=Repair interrupted ProxmoxNUTControl write during runtime
+ConditionPathExists=/var/lib/pnc/pending.json
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /opt/pnc/control.py repair
+TimeoutStartSec=300
+NoNewPrivileges=yes
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/etc/nut /var/lib/pnc
+UMask=0077

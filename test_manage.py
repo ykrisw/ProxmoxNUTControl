@@ -38,7 +38,7 @@ case $cmd in
  pveversion) echo pve-manager/9.1 ;;
  apt-get) if [[ $1 == --no-remove && -f $ROOT/stop-apt ]]; then exit 1; fi ;;
  runuser) if [[ -f $ROOT/stop-ready ]]; then exit 1; fi ;;
- dpkg) if [[ -e $ROOT/dependency ]]; then exit 1; fi ;;
+ dpkg) echo "$*" >> "$ROOT/dpkg-args"; if [[ -e $ROOT/dependency ]]; then exit 1; fi ;;
  dpkg-query|getent|pgrep) exit 1 ;;
  systemctl)
    if [[ $1 == show ]]; then echo not-found; fi
@@ -164,6 +164,23 @@ esac
         self.invoke("uninstall", "--disable-protection")
         self.assertFalse(unit.exists())
         self.assertIn("systemctl restart", (self.root / "ops").read_text())
+
+    def test_snmp_package_ownership(self):
+        self.install()
+        marker = self.root / "var/lib/pnc/managed-snmp"
+        self.assertTrue(marker.is_file())
+        self.invoke("uninstall", "--disable-protection", "--purge-nut")
+        self.assertIn(
+            "--purge nut-server nut-client nut-snmp",
+            (self.root / "dpkg-args").read_text(),
+        )
+        self.install()
+        marker.unlink()
+        self.invoke("uninstall", "--disable-protection", "--purge-nut")
+        self.assertEqual(
+            (self.root / "dpkg-args").read_text().splitlines()[-1],
+            "--purge nut-server nut-client",
+        )
 
     def test_purge_reinstall(self):
         self.install()

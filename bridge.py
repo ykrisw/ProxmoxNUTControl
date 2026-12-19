@@ -10,14 +10,29 @@ import time
 
 class Bridge:
     def __init__(self, routes, port=3493):
+        self.groups = None
+        self.upstream = routes.get("upstream")
         self.port = port
         self.names = [name.encode("ascii") for name in routes["names"]]
         self.physical = self.names[0]
-        self.sources = {ip: f"127.42.0.{i}" for i, ip in enumerate(routes["ips"], 1)}
+        self.sources = {
+            ip: f"127.42.0.{i}" for i, ip in enumerate(routes.get("ips", []), 1)
+        }
         self.reverse = {v: k for k, v in self.sources.items()}
         self.dsm = routes.get("dsm", [])
         self.seen = {}
         self.active = 0
+        if "groups" in routes:
+            self.groups = []
+            self.by_ip = {}
+            for config in routes["groups"]:
+                group = Bridge({**config, "dsm": routes["dsm"]}, port)
+                group.seen = self.seen
+                self.groups.append(group)
+                for ip in group.sources:
+                    if ip in self.by_ip:
+                        raise ValueError("duplicate client")
+                    self.by_ip[ip] = group
 
     async def backend(self, ip=None):
         return await asyncio.wait_for(
@@ -35,6 +50,11 @@ class Bridge:
             self.seen[ip] = [time.monotonic(), method]
 
     async def poll(self):
+        if self.groups is not None:
+            await asyncio.gather(
+                *(g.poll() for g in self.groups), return_exceptions=True
+            )
+            return
         reader, writer = await self.backend()
         try:
             writer.write(b"LIST CLIENT " + self.physical + b"\n")
@@ -109,6 +129,8 @@ class Bridge:
             return b"".join(
                 b"UPS " + name + line[4 + len(self.physical) :] for name in self.names
             )
+        if line.startswith(b"UPS "):
+            return b""
         if not alias or line.startswith((b"ERR ", b"OK")):
             return line
         fields = line.rstrip(b"\r\n").split(b" ")
@@ -121,7 +143,30 @@ class Bridge:
                     fields[2] = ip.encode()
         return b" ".join(fields) + b"\n"
 
+    async def fresh(self):
+        # The Debian 2.8 repeater can retain its last values after a disconnect.
+        name, endpoint = self.upstream.split("@")
+        host, port = endpoint.split(":")
+        r, w = await asyncio.open_connection(host, int(port), limit=2048)
+        try:
+            w.write(b"GET VAR " + name.encode() + b" ups.status\n")
+            result = await r.readline()
+            return result.startswith(
+                b"VAR " + name.encode() + b' ups.status "'
+            ) and result.endswith(b'"\n')
+        finally:
+            w.close()
+
     async def exchange(self, request, alias, reader, writer, client, ip):
+        if self.upstream and request.startswith((b"GET VAR ", b"LIST VAR ")):
+            try:
+                ok = await asyncio.wait_for(self.fresh(), 3)
+            except (OSError, ValueError, asyncio.TimeoutError):
+                ok = False
+            if not ok:
+                client.write(b"ERR DATA-STALE\n")
+                await client.drain()
+                return
         writer.write(request + b"\n")
         await writer.drain()
         listing = False
@@ -155,6 +200,11 @@ class Bridge:
         writer = None
         try:
             ip = out.get_extra_info("peername")[0]
+            if self.groups is not None:
+                group = self.by_ip.get(ip)
+                if group:
+                    await group.handle(client, out)
+                return
             reader, writer = await self.backend(ip)
             while raw := await asyncio.wait_for(client.readline(), 300):
                 if not raw.endswith(b"\n"):

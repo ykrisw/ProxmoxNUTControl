@@ -1,3 +1,36 @@
+# Preview 3 · Multi-UPS
+
+Baza Preview 2 `a72aecaf20f7fedb07a35bbb779a591c46bad724`. Testy w odizolowanym środowisku Linux. Kod testów Python i obie integracje NUT uruchomiono ponownie z rozpakowanego archiwum Git.
+
+| Zakres | Wynik | Przebieg |
+|---|---|---|
+| Python unittest | 99/99 OK, 16,437 s | Regresje panelu, konfiguracji, sesji, ochrony i instalatora, w tym 16 testów test_multi.py |
+| Ochrona symulowana | OK | Niezależne OB i OL, progi jednoczesne, utrata odczytu, restart, stan liczników, wcześniejsze zamknięcie hosta bez FSD innych grup. Wywołania zamykania zastąpione atrapami |
+| Dane i walidacja | OK | Konfiguracja Preview 2 bez przypisań, zmiana nazwy, wybór hosta, blokada usunięcia, rollback, rozróżnianie USB, wiele wpisów bez stałego limitu UPS. Bez pomiaru wydajności na sprzęcie |
+| Cykl instalacji | OK w symulacji | Instalacja, wznowienie, update, deinstalacja i purge, ponowna instalacja, własność nut-snmp. Atrapy APT, systemd i PVE |
+| NUT 2.8.1 Multi-UPS | OK | Trzy sterowniki, sześciu klientów na różnych adresach loopback. Rzeczywiste procesy upsd, dummy-ups, snmp-ups i snmpd ze sztucznymi danymi |
+| NUT 2.8.1 regresja | OK | 21 równoległych klientów, secondary z różną długością hasła, odmowa INSTCMD, LOGIN, aliasy, utrata i powrót łączności, OL i FSD, QNAP VAR-NOT-SUPPORTED i odrzucane komendy |
+| Firefox 153.5.1 headless przez HTTPS | OK | Dane demonstracyjne, PL/EN, szerokości 390 i 1280, motyw, kreator, 22 wiersze, zegar przy wstrzymanym API, trzy UPS-y, edycja, zmiana grupy i hosta, blokada usunięcia i usuwanie, trwała sesja po ponownym otwarciu i przeładowaniu Gunicorn, wylogowanie |
+| Kontrole statyczne | OK | node --check static/app.js, ShellCheck dla skryptów, git diff --check |
+
+## Próba integracyjna trzech źródeł
+
+Alpha symulował lokalny UPS (OL, 91%). Bravo korzystał z agenta SNMP z testowymi OID RFC 1628 (OL, 76%). Charlie powtarzał odczyty z drugiego upsd (OB, 42%). Dla każdej grupy użyto tych samych aliasów qnapups i ups. Sprawdzono widoczność nazw i odmowę dostępu do obcej grupy. FSD dla Bravo, następnie Alpha, nie dodało FSD do Charlie. Zatrzymanie nadrzędnego upsd spowodowało DATA-STALE dla Charlie bez utraty pozostałych źródeł.
+
+Do powtórzenia w wydzielonym środowisku z zależnościami projektu, pakietami nut-server, nut-client, nut-snmp i snmpd uruchom bez roota:
+
+```sh
+python3 -m unittest -v
+bash test-nut.sh
+python3 integration_multi.py
+```
+
+## Granice potwierdzenia
+
+Wyniki użytkownika z fizycznego laboratorium dotyczą [Preview 2](LAB-PVE9.md). Zamknięcie PVE, VM 902 i LXC 901 było rzeczywiste przy symulowanej baterii 34%. Preview 3 wymaga prób na PVE 9, zwłaszcza z identycznymi UPS-ami USB po restarcie, rzeczywistym agentem SNMP i fizycznymi klientami. Test Firefoksa korzystał z testowego zaufania TLS i ograniczonej izolacji procesów przeglądarki w środowisku testowym. Testy protokołu nie potwierdzają wykonania zamknięcia przez klientów. Po zatrzymaniu hosta centralny monitoring ustaje. Reakcja na utratę serwera zależy od klienta.
+
+---
+
 # Preview 2 względem 6b51934
 
 - Z rozpakowanego archiwum roboczego przeszły 82/82 testy unittest. Sprawdzono stałą granicę 30 sekund, walidację profilu TrueNAS, odczyt dawnych nazw SCALE i CORE oraz odtworzenie kopii z zachowaniem urządzeń i kont. Testy instalacyjne używały atrap usług.

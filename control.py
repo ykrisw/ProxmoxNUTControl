@@ -1,4 +1,5 @@
 import socket, secrets
+from concurrent.futures import ThreadPoolExecutor
 import fcntl, ipaddress, json, os, re, subprocess, sys, tempfile, time
 from pathlib import Path
 
@@ -41,7 +42,191 @@ SYSTEMS = (
 FIXED = SYSTEMS[:3]
 
 
+NETWORK = ("snmp-ups", "dummy-ups")
+UNIT_KEYS = {"name", "driver", "usb", "network", "mode", "level", "seconds"}
+
+
+def units(c):
+    return [{k: c[k] for k in UNIT_KEYS if k in c}, *c.get("extra", [])]
+
+
+def public_unit(u):
+    return {
+        **u,
+        **(
+            {"network": {k: v for k, v in u["network"].items() if k != "community"}}
+            if "network" in u
+            else {}
+        ),
+    }
+
+
+def target(u):
+    n = u["network"]
+    return f'{n["remote"]}@{n["address"]}:{n["port"]}'
+
+
+def validate_source(u):
+    if u["driver"] not in NETWORK:
+        check("network" not in u)
+        return
+    check("usb" not in u)
+    n = u.get("network")
+    snmp = u["driver"] == "snmp-ups"
+    check(
+        isinstance(n, dict)
+        and n.keys()
+        == ({"address", "community"} if snmp else {"address", "port", "remote"})
+    )
+    check(isinstance(n["address"], str))
+    ip = ipaddress.IPv4Address(n["address"])
+    check(
+        not (
+            ip.is_loopback
+            or ip.is_multicast
+            or ip.is_reserved
+            or n["address"].startswith("0.")
+        )
+    )
+    if snmp:
+        check(
+            isinstance(n["community"], str)
+            and re.fullmatch("[A-Za-z0-9_.-]{1,128}", n["community"])
+        )
+    else:
+        check(type(n["port"]) is int and 1 <= n["port"] <= 65535)
+        check(
+            isinstance(n["remote"], str)
+            and re.fullmatch("[A-Za-z][A-Za-z0-9_-]{0,30}", n["remote"])
+        )
+
+
+def validate_fleet(c):
+    extra = c.get("extra", [])
+    check(isinstance(extra, list))
+    names = set()
+    endpoints = set()
+    usb = []
+    for u in extra:
+        check(
+            isinstance(u, dict)
+            and u.keys() <= UNIT_KEYS
+            and {"name", "driver", "mode", "level", "seconds"} <= u.keys()
+        )
+        validate({**DEFAULT, **u})
+    for u in units(c):
+        key = u["name"].lower()
+        check(key not in names)
+        names.add(key)
+        if "network" in u:
+            endpoint = (
+                target(u).lower()
+                if u["driver"] == "dummy-ups"
+                else u["network"]["address"]
+            )
+            check(endpoint not in endpoints and u["network"]["address"] != c["listen"])
+            endpoints.add(endpoint)
+        else:
+            usb.append(u)
+    if len(usb) > 1:
+        seen = {}
+        for u in usb:
+            meta = u.get("usb", {})
+            pair = tuple(meta.get(k, "").lower() for k in ("vendorid", "productid"))
+            serial = meta.get("serial", "").lower()
+            if not all(pair) or u["driver"] in ("richcomm_usb", "bcmxcp_usb"):
+                raise ValueError("identity")
+            group = seen.setdefault(pair, set())
+            if group and (not serial or "" in group or serial in group):
+                raise ValueError("identity")
+            group.add(serial)
+
+
+def section(u):
+    header = f'[{u["name"]}]\n driver = {u["driver"]}\n'
+    if u["driver"] == "snmp-ups":
+        n = u["network"]
+        return (
+            header
+            + f' port = {n["address"]}\n snmp_version = v2c\n pollfreq = 5\n community = "{n["community"]}"\n mibs = auto\n'
+        )
+    if u["driver"] == "dummy-ups":
+        return (
+            header
+            + f" port = {target(u)}\n mode = repeater\n repeater_disable_strict_start\n"
+        )
+    return header + " port = auto\n" + usb_options(u)
+
+
+def keep_secret(unit, old):
+    n = unit.get("network")
+    if (
+        isinstance(n, dict)
+        and n.get("community") == ""
+        and old
+        and n.get("address") == old.get("network", {}).get("address")
+    ):
+        n["community"] = old["network"].get("community", "")
+
+
+def change_unit(c, data):
+    check(isinstance(data, dict) and isinstance(data.get("old"), str))
+    fleet = units(c)
+    name = data["old"]
+    idx = next((i for i, u in enumerate(fleet) if u["name"] == name), None)
+    check(not name or idx is not None)
+    devices = [{**d, "ups": d.get("ups", c["name"])} for d in c.get("devices", [])]
+    if data.keys() == {"old", "unit"}:
+        u = data["unit"]
+        check(
+            isinstance(u, dict)
+            and u.keys() <= UNIT_KEYS
+            and {"name", "driver", "seconds", "mode", "level"} <= u.keys()
+        )
+        if idx is None:
+            fleet.append(u)
+        else:
+            keep_secret(u, fleet[idx])
+            fleet[idx] = u
+            for d in devices:
+                if d["ups"] == name:
+                    d["ups"] = u["name"]
+    elif data == {"old": name, "host": True}:
+        check(idx)
+        fleet[0], fleet[idx] = fleet[idx], fleet[0]
+    else:
+        check(data.keys() == {"old"} and idx)
+        if any(d["ups"] == name for d in devices):
+            raise ValueError("assigned")
+        fleet.pop(idx)
+    base = {k: v for k, v in c.items() if k not in UNIT_KEYS | {"qnap_compat"}}
+    return validate({**base, **fleet[0], "extra": fleet[1:], "devices": devices})
+
+
 def routes(c):
+    if not c.get("extra"):
+        return single_routes(c)
+    if c["listen"] == "127.0.0.1":
+        return None
+    groups = []
+    for u in units(c):
+        members = [
+            d for d in c.get("devices", []) if d.get("ups", c["name"]) == u["name"]
+        ]
+        group = single_routes(
+            {"listen": c["listen"], "users": c["users"], **u, "devices": members}
+        )
+        if group:
+            groups.append(group)
+    return dict(
+        listen=c["listen"],
+        groups=groups,
+        names=[u["name"] for u in units(c)],
+        dsm=[ip for g in groups for ip in g["dsm"]],
+    )
+
+
+def single_routes(c):
     devices = c.get("devices", [])
     if not devices or c["listen"] == "127.0.0.1":
         return None
@@ -54,6 +239,7 @@ def routes(c):
         elif d["os"] in FIXED[:2]:
             names.append("qnapups")
     return dict(
+        **({"upstream": target(c)} if c["driver"] == "dummy-ups" else {}),
         listen=c["listen"],
         names=list(dict.fromkeys(names)),
         ips=[d["ip"] for d in devices],
@@ -78,11 +264,15 @@ def validate_devices(c):
     check(isinstance(devices, list) and len(devices) <= 64)
     addresses = {c["listen"]}
     for d in devices:
-        check(isinstance(d, dict) and d.keys() == {"name", "os", "ip", "user", "owned"})
+        check(
+            isinstance(d, dict)
+            and d.keys() - {"ups"} == {"name", "os", "ip", "user", "owned"}
+        )
         check(all(isinstance(d[k], str) for k in ("name", "ip", "os", "user")))
         check(
             0 < len(d["name"]) <= 64 and d["name"].strip() and d["name"].isprintable()
         )
+        check(d.get("ups", c["name"]) in [u["name"] for u in units(c)])
         check(d["os"] in SYSTEMS and type(d["owned"]) is bool)
         ip = ipaddress.IPv4Address(d["ip"])
         check(
@@ -113,7 +303,8 @@ def validate_devices(c):
 def edit_device(c, data):
     check(
         isinstance(data, dict)
-        and set(data) in ({"old"}, {"old", "name", "ip", "os", "user", "password"})
+        and set(data) - {"ups"}
+        in ({"old"}, {"old", "name", "ip", "os", "user", "password"})
     )
     check(all(isinstance(v, str) for v in data.values()))
     devices = list(c.get("devices", []))
@@ -124,6 +315,8 @@ def edit_device(c, data):
         devices.remove(old)
     if len(data) > 1:
         d = {k: data[k] for k in ("ip", "os", "name", "user")}
+        if "ups" in data or c.get("extra") or (old and "ups" in old):
+            d["ups"] = data.get("ups", (old or {}).get("ups", c["name"]))
         user = d["user"]
         secret = data["password"]
         check(user or not secret)
@@ -168,10 +361,11 @@ def signals(path, devices, now):
 
 
 def validate(c):
-    # Older configurations and backups have no compatibility flag.
+    # Optional fields preserve the Preview 1 and Preview 2 file formats.
     check(
         isinstance(c, dict)
-        and c.keys() - {"qnap_compat", "usb", "devices"} == DEFAULT.keys()
+        and c.keys() - {"qnap_compat", "usb", "devices", "extra", "network"}
+        == DEFAULT.keys()
     )
     compat = c.get("qnap_compat", False)
     check(type(compat) is bool)
@@ -181,7 +375,8 @@ def validate(c):
         and c["name"].lower() != "global"
     )
     check(
-        c["driver"] in DRIVERS and c["mode"] in ("off", "time", "charge", "any", "both")
+        c["driver"] in DRIVERS + NETWORK
+        and c["mode"] in ("off", "time", "charge", "any", "both")
     )
     check(isinstance(c["listen"], str))
     ip = ipaddress.IPv4Address(c["listen"])
@@ -205,13 +400,21 @@ def validate(c):
             and 1 <= len(p) <= 501
             and re.fullmatch("[a-zA-Z0-9_.-]+", p)
         )
+    validate_source(c)
+    if "extra" in c:
+        validate_fleet(c)
     validate_devices(c)
     if "usb" in c:
         usb = c["usb"]
         check(isinstance(usb, dict) and usb.get("driver") == c["driver"])
         for key, value in usb.items():
             check(isinstance(value, str))
-            if key in ("vendorid", "productid"):
+            if key == "serial":
+                check(
+                    c["driver"] not in ("bcmxcp_usb", "richcomm_usb")
+                    and re.fullmatch("[a-zA-Z0-9_-]{1,128}", value)
+                )
+            elif key in ("vendorid", "productid"):
                 check(re.fullmatch("[a-fA-F0-9]{4}", value))
             else:
                 check(
@@ -231,6 +434,7 @@ def usb_options(c):
     # These two drivers do not accept USB regex selectors.
     prefix = "default.ups." if c["driver"] in ("bcmxcp_usb", "richcomm_usb") else ""
     names = {
+        "serial": "serial",
         "manufacturer": "default.device.mfr",
         "model": "default.device.model",
         "desc": "desc",
@@ -252,8 +456,7 @@ def render(c, secret=None):
         listen += f"LISTEN {c['listen']} 3493\n"
     return {
         "nut.conf": "MODE=netserver\n",
-        "ups.conf": f"[{c['name']}]\n driver = {c['driver']}\n port = auto\n"
-        + usb_options(c),
+        "ups.conf": "".join(section(u) for u in units(c)),
         "upsd.conf": listen,
         "upsd.users": "".join(
             f"[{u}]\n password = {p}\n upsmon secondary\n" for u, p in users.items()
@@ -272,7 +475,7 @@ def usb_labels(device, root):
     # A running driver may already own the interface. Only use a unique ID pair.
     if (
         not {"vendorid", "productid"} <= device.keys()
-        or {"manufacturer", "model"} <= device.keys()
+        or {"manufacturer", "model", "serial"} <= device.keys()
     ):
         return
 
@@ -289,6 +492,14 @@ def usb_labels(device, root):
         and attribute(path, "idProduct").lower() == device["productid"]
     ]
     if len(matches) == 1:
+        try:
+            serial = (matches[0] / "serial").read_text().strip()
+            if device["driver"] not in ("bcmxcp_usb", "richcomm_usb") and re.fullmatch(
+                "[a-zA-Z0-9_-]{1,128}", serial
+            ):
+                device.setdefault("serial", serial)
+        except (OSError, UnicodeError):
+            pass
         for key, source in (("manufacturer", "manufacturer"), ("model", "product")):
             label = attribute(matches[0], source)
             if label:
@@ -305,6 +516,10 @@ def scan_devices(raw, sysfs=None):
             fields.setdefault(key, (quoted or plain).strip())
         if fields.get("driver"):
             device = {"driver": fields["driver"]}
+            if fields["driver"] not in ("bcmxcp_usb", "richcomm_usb") and re.fullmatch(
+                "[a-zA-Z0-9_-]{1,128}", fields.get("serial", "")
+            ):
+                device["serial"] = fields["serial"]
             for key, alias in (
                 ("manufacturer", "vendor"),
                 ("model", "product"),
@@ -372,9 +587,13 @@ def error_code(exc):
         return "io"
     if isinstance(exc, ipaddress.AddressValueError):
         return "address"
-    return {"UPS offline": "offline", "mains": "mains", "address": "address"}.get(
-        str(exc), "invalid"
-    )
+    return {
+        "identity": "identity",
+        "assigned": "assigned",
+        "UPS offline": "offline",
+        "mains": "mains",
+        "address": "address",
+    }.get(str(exc), "invalid")
 
 
 def rpc(control, action, data):
@@ -391,7 +610,7 @@ def rpc(control, action, data):
 
 
 SENSITIVE = re.compile(
-    r"(?<![a-z])pass(?:word|wd)?\b|secret|token|authorization|api[_-]?key|private[_-]?key|bearer\s|://[^/\s]+@",
+    r"community|(?<![a-z])pass(?:word|wd)?\b|secret|token|authorization|api[_-]?key|private[_-]?key|bearer\s|://[^/\s]+@",
     re.I,
 )
 
@@ -470,17 +689,33 @@ class Control:
         with (self.root / "events").open("a") as f:
             print(time.strftime("%F %T"), event, file=f)
 
+    def safe_change(self, c):
+        for u in units(c):
+            if (
+                u["mode"] != "off"
+                and source(self.sample(u).get("ups.status", "")) != "mains"
+            ):
+                raise ValueError("mains")
+
     def sample(self, c):
         if self.demo:
+            sim = self.root / ("sim-" + c["name"] + ".json")
+            if sim.exists():
+                return json.loads(sim.read_text())
             return (
                 json.loads(self.sim.read_text())
-                if self.sim.exists()
+                if self.sim.exists() and ("listen" in c or not self.read().get("extra"))
                 else {
                     "ups.status": "OL",
                     "battery.charge": "100",
                     "input.voltage": "230",
                     "ups.load": "22",
                 }
+            )
+        if c["driver"] == "dummy-ups":
+            raw = run("upsc", target(c), timeout=4)
+            return dict(
+                line.split(": ", 1) for line in raw.splitlines() if ": " in line
             )
         raw = run("upsc", c["name"] + "@127.0.0.1", timeout=5)
         return dict(line.split(": ", 1) for line in raw.splitlines() if ": " in line)
@@ -491,6 +726,13 @@ class Control:
             write(self.routes, json.dumps(cfg))
         else:
             self.routes.unlink(missing_ok=True)
+
+    def link_ready(self, c):
+        if routes(c):
+            run("systemctl", "is-active", "--quiet", "pnc-link")
+            with socket.create_connection((c["listen"], 3493), timeout=2):
+                pass
+        return True
 
     def restart(self, c):
         if self.demo:
@@ -506,16 +748,29 @@ class Control:
         deadline = time.monotonic() + 30
         while time.monotonic() < deadline:
             try:
-                if self.sample(c).get("ups.status") and (
-                    c["listen"] == "127.0.0.1"
-                    or all(
-                        "ups.status:"
-                        in run("upsc", name + "@" + c["listen"], timeout=3)
-                        for name in (routes(c) or {"names": [c["name"]]})["names"]
+                if all(
+                    self.sample(u).get("ups.status")
+                    and (
+                        u["driver"] != "dummy-ups"
+                        or "ups.status:"
+                        in run("upsc", u["name"] + "@127.0.0.1", timeout=3)
+                    )
+                    for u in units(c)
+                ) and (
+                    c.get("extra")
+                    and self.link_ready(c)
+                    or not c.get("extra")
+                    and (
+                        c["listen"] == "127.0.0.1"
+                        or all(
+                            "ups.status:"
+                            in run("upsc", name + "@" + c["listen"], timeout=3)
+                            for name in (routes(c) or {"names": [c["name"]]})["names"]
+                        )
                     )
                 ):
                     return
-            except subprocess.SubprocessError:
+            except (OSError, subprocess.SubprocessError):
                 pass
             time.sleep(1)
         raise ValueError("UPS offline")
@@ -553,6 +808,18 @@ class Control:
         files = render(c, secrets.token_hex(24))
         if not self.demo:
             require_local(c["listen"])
+            if any(u["driver"] == "dummy-ups" for u in units(c)):
+                local = {
+                    v.get("local")
+                    for i in json.loads(run("ip", "-j", "-4", "address", "show"))
+                    for v in i.get("addr_info", [])
+                }
+                check(
+                    all(
+                        u.get("network", {}).get("address") not in local
+                        for u in units(c)
+                    )
+                )
         self.recover()
         previous = {
             name: (self.nut / name).read_text() if (self.nut / name).exists() else None
@@ -585,7 +852,16 @@ class Control:
     def request(self, action, data):
         check(
             action
-            in ("status", "device", "scan", "save", "backup", "restore", "restart")
+            in (
+                "unit",
+                "status",
+                "device",
+                "scan",
+                "save",
+                "backup",
+                "restore",
+                "restart",
+            )
             or (action == "simulate" and self.demo)
         )
         if action == "status":
@@ -605,13 +881,14 @@ class Control:
             c = self.read()
             if (
                 not self.demo
-                and action in ("device", "save", "restore", "restart")
+                and action in ("unit", "device", "save", "restore", "restart")
                 and self.config.exists()
-                and c["mode"] != "off"
             ):
-                if source(self.sample(c).get("ups.status", "")) != "mains":
-                    raise ValueError("mains")
-            if action == "device":
+                self.safe_change(c)
+            if action == "unit":
+                check(self.config.exists())
+                self.apply(change_unit(c, data))
+            elif action == "device":
                 check(self.config.exists())
                 self.apply(edit_device(c, data))
             elif action == "save":
@@ -625,8 +902,21 @@ class Control:
                 data["users"] = {
                     u: p or c["users"].get(u) for u, p in data["users"].items()
                 }
+                check("extra" not in data)
+                if "extra" in c:
+                    data["extra"] = c["extra"]
+                if (
+                    "network" not in data
+                    and "network" in c
+                    and data.get("driver") == c["driver"]
+                ):
+                    data["network"] = c["network"]
+                keep_secret(data, c)
                 if "devices" in c:
-                    data["devices"] = c["devices"]
+                    data["devices"] = [
+                        {**d, "ups": data["name"]} if d.get("ups") == c["name"] else d
+                        for d in c["devices"]
+                    ]
                 else:
                     check("devices" not in data)
                 if "usb" in c and c["driver"] == data.get("driver"):
@@ -642,8 +932,10 @@ class Control:
                 check(
                     data["status"] in ("OB", "OL") and 0 <= int(data["charge"]) <= 100
                 )
+                key = data.get("ups")
+                check(key is None or key in [u["name"] for u in units(c)])
                 write(
-                    self.sim,
+                    self.root / ("sim-" + key + ".json") if key else self.sim,
                     json.dumps(
                         {
                             "ups.status": data["status"],
@@ -657,6 +949,35 @@ class Control:
                 raise ValueError()
             self.log(action.upper())
             return {"ok": True}
+
+    def group_status(self, u):
+        state = self.state.with_name("state-" + u["name"])
+        heartbeat = None
+        try:
+            if 0 <= time.time() - state.stat().st_mtime < 15:
+                heartbeat = json.loads(state.read_text())
+        except (OSError, ValueError):
+            pass
+        try:
+            raw = self.sample(u)
+        except (OSError, subprocess.SubprocessError, UnicodeError):
+            raw = {}
+        keys = (
+            "ups.status",
+            "battery.charge",
+            "ups.load",
+            "input.voltage",
+            "battery.runtime",
+            "device.mfr",
+            "device.model",
+            "ups.mfr",
+            "ups.model",
+        )
+        return dict(
+            name=u["name"],
+            guard=heartbeat,
+            values={k: raw[k] for k in keys if k in raw},
+        )
 
     def status(self):
         c = self.read()
@@ -714,8 +1035,23 @@ class Control:
                 local = dict(age=0, method="NUT", connected=True)
         # Short passwords frequently coincide with a voltage, timestamp or status.
         masks = [p for p in c["users"].values() if len(p) >= 6]
+        communities = [
+            u["network"]["community"] for u in units(c) if u["driver"] == "snmp-ups"
+        ]
+        masks.extend(p for p in communities if len(p) >= 6)
+        public = {**c, "users": list(c["users"])}
+        if "devices" in public:
+            public["devices"] = [{"ups": c["name"], **d} for d in c["devices"]]
+        if "network" in public:
+            public["network"] = public_unit(c)["network"]
+        groups = []
+        if "extra" in c:
+            public["extra"] = [public_unit(u) for u in c["extra"]]
+            with ThreadPoolExecutor(max_workers=12) as pool:
+                groups = list(pool.map(self.group_status, c["extra"]))
         return dict(
-            config={**c, "users": list(c["users"])},
+            config=public,
+            groups=groups,
             local=local,
             signals=signals(
                 self.root / "seen" if self.demo else Path("/run/pnc-link/seen"),
@@ -734,7 +1070,9 @@ class Control:
             read_error=read_error,
             events=[redact(line, masks) for line in events],
             journal_error=journal_error,
-            journal=[redact(line, c["users"].values()) for line in journal],
+            journal=[
+                redact(line, [*communities, *c["users"].values()]) for line in journal
+            ],
             services=services,
             guard=heartbeat,
         )
@@ -779,6 +1117,19 @@ def emergency(values):
     )
 
 
+def fsd_secret(control):
+    users = (control.nut / "upsd.users").read_text()
+    match = re.search(r"(?m)^\[pnc_notify\]\n password = ([a-f0-9]{48})$", users)
+    check(match)
+    return match[1]
+
+
+def group_fsd(control, name):
+    if not control.demo:
+        notify_clients(name, fsd_secret(control), grace=0)
+    control.log("GROUP " + name + " FSD")
+
+
 def shutdown(control, name=None, urgent=False):
     if control.demo:
         control.log("SIM POWER OFF")
@@ -789,12 +1140,9 @@ def shutdown(control, name=None, urgent=False):
     run("systemctl", "is-active", "pve-guests.service")
     if name:
         try:
-            users = (control.nut / "upsd.users").read_text()
-            match = re.search(
-                r"(?m)^\[pnc_notify\]\n password = ([a-f0-9]{48})$", users
+            result = notify_clients(
+                name, fsd_secret(control), grace=0 if urgent else 15
             )
-            check(match)
-            result = notify_clients(name, match[1], grace=0 if urgent else 15)
             control.log("FSD " + result)
         except (OSError, ValueError):
             control.log("FSD NOT CONFIRMED")
@@ -821,10 +1169,13 @@ def level(values):
 class Watchdog:
     """A monotonic timestamp is comparable only within a single kernel boot."""
 
-    def __init__(self, control, boot=None):
+    def __init__(self, control, boot=None, group=None):
         self.control = control
         self.boot = boot or Path("/proc/sys/kernel/random/boot_id").read_text().strip()
-        self.path = control.root / "outage"
+        self.group = group
+        self.children = {}
+        self.jobs = {}
+        self.path = control.root / ("outage-" + group if group else "outage")
         self.last = None
         self.fired = False
         self.name = self.since = self.lost = None
@@ -845,9 +1196,13 @@ class Watchdog:
     def observe(self, name, status, now):
         state = source(status)
         if self.last != (name, state):
-            self.control.log("UPS " + (status if state != "unknown" else "UNKNOWN"))
+            self.control.log(
+                (("GROUP " + self.group + " ") if self.group else "")
+                + "UPS "
+                + (status if state != "unknown" else "UNKNOWN")
+            )
             self.last = (name, state)
-        if self.name != name or state == "mains":
+        if self.name != name or (state == "mains" and "FSD" not in status.split()):
             self.name = name
             self.since = self.lost = None
             self.fired = False
@@ -875,6 +1230,12 @@ class Watchdog:
     def reason(self, c, v, now):
         status = v.get("ups.status", "")
         self.observe(c["name"], status, now)
+        if (
+            c["mode"] != "off"
+            and c["driver"] == "dummy-ups"
+            and "FSD" in status.split()
+        ):
+            return "UPSTREAM FSD"
         if c["mode"] == "off" or self.since is None:
             return None
         if self.lost is not None and now - self.lost >= 60:
@@ -885,7 +1246,7 @@ class Watchdog:
             return "POLICY"
         return None
 
-    def tick(self):
+    def tick(self, pool=None):
         ctl = self.control
         if ctl.pending.exists():
             # A dead writer releases its flock. Never race a running update.
@@ -902,24 +1263,53 @@ class Watchdog:
                         run("systemctl", "start", "--no-block", "pnc-repair.service")
                     return
         c = ctl.read()
+        active = {u["name"] for u in c.get("extra", [])}
+        for key in set(self.children) - active:
+            if key not in self.jobs or self.jobs[key].done():
+                self.children.pop(key).path.unlink(missing_ok=True)
+                self.jobs.pop(key, None)
+                ctl.state.with_name("state-" + key).unlink(missing_ok=True)
+        for u in c.get("extra", []):
+            key = u["name"]
+            if key not in self.children:
+                self.children[key] = Watchdog(ctl, self.boot, key)
+            child = self.children[key]
+            if pool is None:
+                child.evaluate(u, c)
+            elif key not in self.jobs or self.jobs[key].done():
+                self.jobs[key] = pool.submit(child.background, u, c)
+        self.evaluate(c, c)
+
+    def background(self, u, config):
+        try:
+            self.evaluate(u, config)
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            print(self.group, type(exc).__name__, file=sys.stderr, flush=True)
+
+    def evaluate(self, c, config):
+        ctl = self.control
         values = self.measure(c)
         reason = self.reason(c, values, time.monotonic())
         if not self.fired and reason:
             with (ctl.root / "lock").open("a") as lock:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                if ctl.read() != c or ctl.pending.exists():
+                fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                if ctl.read() != config or ctl.pending.exists():
                     return
                 values = self.measure(c)
                 reason = self.reason(c, values, time.monotonic())
                 if reason:
-                    ctl.log("SHUTDOWN " + reason)
-                    shutdown(ctl, c["name"], reason != "POLICY")
+                    if self.group:
+                        ctl.log("GROUP " + self.group + " SHUTDOWN " + reason)
+                        group_fsd(ctl, self.group)
+                    else:
+                        ctl.log("SHUTDOWN " + reason)
+                        shutdown(ctl, c["name"], reason != "POLICY")
                     self.fired = True
         now = time.monotonic()
         state = source(values.get("ups.status", ""))
         elapsed = int(now - self.since) if self.since is not None else 0
         write(
-            ctl.state,
+            ctl.state.with_name("state-" + self.group) if self.group else ctl.state,
             json.dumps(
                 dict(
                     source=state,
@@ -933,9 +1323,10 @@ class Watchdog:
 
 def guard(control):
     monitor = Watchdog(control)
+    pool = ThreadPoolExecutor(max_workers=12)
     while True:
         try:
-            monitor.tick()
+            monitor.tick(pool)
         except (OSError, ValueError, TypeError, subprocess.SubprocessError) as exc:
             print(type(exc).__name__, file=sys.stderr, flush=True)
             control.state.unlink(missing_ok=True)
@@ -965,7 +1356,8 @@ if __name__ == "__main__":
         check(not ctl.pending.exists())
         if ctl.config.exists():
             cfg = ctl.read()
-            check(source(ctl.sample(cfg).get("ups.status", "")) == "mains")
+            for u in units(cfg):
+                check(source(ctl.sample(u).get("ups.status", "")) == "mains")
     elif sys.argv[1:] == ["rpc"]:
         action, data = json.loads(sys.stdin.buffer.read(32768))
         print(json.dumps(rpc(Control(), action, data)))

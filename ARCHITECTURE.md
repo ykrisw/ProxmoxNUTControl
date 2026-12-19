@@ -1,5 +1,5 @@
-# Preview 2
-Jedna instalacja obsługuje jeden UPS USB i jeden niezależny węzeł PVE.
+# Preview 3
+Jedna instalacja obsługuje wiele źródeł i jeden niezależny węzeł PVE.
 Panel Gunicorn (konto pnc, HTTPS na prywatnym IPv4 i porcie z /etc/pnc/lan.env) przekazuje żądania JSON na stdin
 jednego programu sudo. Program waliduje dane ponownie, blokuje równoległe
 zapisy i zarządza wyłącznie własną konfiguracją oraz ustalonymi jednostkami.
@@ -16,8 +16,14 @@ Symulator używa lokalnych plików i nie ma ścieżki wykonania poleceń hosta.
 
 ## LAN i aliasy
 
-Bez klientów w rejestrze działa dotychczasowy nasłuch upsd. Po dodaniu urządzenia i włączeniu LAN pojedynczy upsd słucha pod 127.0.0.1:3493. Jeden wpis w ups.conf uruchamia jeden sterownik USB. Pnc-link działa na wybranym IPv4 LAN na porcie 3493 jako DynamicUser. Pobiera przez LoadCredential tylko adresy i nazwy z /var/lib/pnc/routes. Zmiany konfiguracji i odtwarzanie ustawień regenerują ten plik. Weryfikacja zapisu odpytuje wszystkie aliasy przez upsc.
+Przy jednym UPS bez klientów w rejestrze działa dotychczasowy nasłuch upsd. Po dodaniu urządzenia i włączeniu LAN pojedynczy upsd słucha pod 127.0.0.1:3493. Jeden wpis w ups.conf uruchamia jeden sterownik. Pnc-link działa na wybranym IPv4 LAN na porcie 3493 jako DynamicUser. Pobiera przez LoadCredential mapowania adresów, źródeł i nazw z /var/lib/pnc/routes. Zmiany konfiguracji i odtwarzanie ustawień regenerują ten plik. Weryfikacja zapisu odpytuje lokalne źródła przez upsc.
 
-Każdemu połączeniu TCP odpowiada jedno połączenie z upsd. Usługa tłumaczy identyfikator w poleceniu i odpowiedzi NUT oraz prezentuje nazwy w LIST UPS. Nie buforuje odczytów na czas awarii. Nie udostępnia FSD, PRIMARY, SET ani INSTCMD. GET NUMLOGINS dotyczy wspólnego fizycznego UPS. Pnc-guard zgłasza FSD bezpośrednio przez loopback, niezależnie od panelu i usługi LAN. Awaria pnc-link uniemożliwia komunikację klientów sieciowych do ponownego uruchomienia. Przy odinstalowaniu bez purge przywracany jest bezpośredni nasłuch i usuwane jest generowane konto DSM.
+Każdemu połączeniu TCP odpowiada jedno połączenie z upsd. Usługa tłumaczy identyfikator w poleceniu i odpowiedzi NUT oraz prezentuje nazwy w LIST UPS. Nie buforuje odczytów na czas awarii. Nie udostępnia FSD, PRIMARY, SET ani INSTCMD. GET NUMLOGINS dotyczy wspólnego fizycznego UPS. Pnc-guard zgłasza FSD bezpośrednio przez loopback, niezależnie od panelu i usługi LAN. Awaria pnc-link uniemożliwia komunikację klientów sieciowych do ponownego uruchomienia. Przy odinstalowaniu bez purge przy jednym UPS przywracany jest bezpośredni nasłuch i usuwane jest generowane konto DSM.
 
 Dla zarejestrowanych IP stosowane są różne lokalne adresy źródłowe 127.42.0.x. LIST CLIENT odpytywane co 5 sekund pozwala przypisać sesje do IP. Do LAN wracają adresy klientów z mapowania. Dla niezarejestrowanych klientów widoczny może być adres loopback. Pomyślne odczyty krótkotrwałe aktualizują znacznik także bez LOGIN. W /run/pnc-link/seen zapisywane są tylko adres, czas monotoniczny i metoda. Hasła przesyłane są do upsd w pamięci, bez zapisywania ruchu. Stan zaczyna się od nowa po restarcie usługi. Odczyt lokalny bazuje na upsc. Statusy urządzeń nie są wejściem do mechanizmu ochrony.
+
+## Grupy
+
+Główna sekcja konfiguracji opisuje UPS hosta. Lista extra przechowuje kolejne źródła i ich reguły. Pole ups klienta domyślnie wskazuje sekcję główną dla danych z Preview 2. Przy zmianie hosta przypisania pozostają przy źródłach. Każdy licznik awarii ma osobny stan. Pnc-guard obsługuje hosta niezależnie od puli pracowników dodatkowych UPS-ów. Te mogą zgłaszać tylko lokalny FSD swojej grupy.
+
+Przy wielu źródłach upsd pozostaje na loopback. Pnc-link wybiera grupę po adresie źródłowym, odrzuca nieznane IP i filtruje LIST UPS oraz nazwy w poleceniach. Nazwy qnapups i ups mogą wskazywać różne źródła dla różnych klientów. Zdalny NUT korzysta z dummy-ups w trybie repeater. Ochrona odpytuje źródło bezpośrednio. Pnc-link sprawdza dostępność upstream przed odczytem zmiennych, ponieważ repeater może zachować ostatnią próbkę. Replikacja może opóźniać odczyt. FSD nie jest wysyłane do serwera nadrzędnego. Host, upsd i pnc-link pozostają wspólnymi punktami awarii.

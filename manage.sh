@@ -57,7 +57,7 @@ resume_check(){
 conflict(){
   local package ports unit
   [[ ! -e /etc/nut && ! -L /etc/nut && ! -e /usr/local/etc/nut ]] || return 0
-  for package in nut nut-server nut-client; do
+  for package in nut nut-server nut-client nut-snmp; do
     if [[ $(dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null || true) == installed ]]; then return 0; fi
   done
   for unit in nut-monitor nut-server nut-driver-enumerator pnc-web pnc-guard pnc-recover pnc-repair pnc-link; do
@@ -124,7 +124,15 @@ rollback(){
 }
 # Only installations which recorded ownership before the first configuration
 # may purge. Never pass package names read from disk to dpkg.
+install_snmp(){
+  if [[ $(dpkg-query -W -f='${db:Status-Status}' nut-snmp 2>/dev/null || true) != installed ]]; then
+    touch "$state/managed-snmp"
+    apt-get --no-remove install -y nut-snmp
+  fi
+}
+packages=(nut-server nut-client)
 purge_check(){
+  if [[ -f $state/managed-snmp ]]; then packages+=(nut-snmp); fi
   [[ -f $state/managed-nut && $(<"$state/managed-nut") == 'nut-server nut-client' ]] || fail 'No NUT ownership record'
   [[ ! -L /etc/nut && ! -L /etc/pnc && ! -L $state ]] || fail 'Unexpected symlink'
   local path
@@ -136,7 +144,7 @@ purge_check(){
       *) fail "Preserve unmanaged file before purge: $path" ;;
     esac
   done
-  dpkg --no-act --purge nut-server nut-client
+  dpkg --no-act --purge "${packages[@]}"
 }
 purge_nut(){
   local path name
@@ -152,7 +160,7 @@ purge_nut(){
     rm -f "$path"/nut-driver-enumerator-generated{,-checksum}.conf
     rmdir "$path" 2>/dev/null || true
   done
-  dpkg --purge nut-server nut-client
+  dpkg --purge "${packages[@]}"
   if [[ -d /etc/nut ]]; then
     rm -f /etc/nut/{nut.conf,ups.conf,upsd.conf,upsd.users,upsmon.conf,upssched.conf}
     rmdir /etc/nut
@@ -187,6 +195,7 @@ case ${1:-} in
     touch "$state/installing"
   fi
   apt-get --no-remove install -y nut-server nut-client python3-flask gunicorn sudo openssl
+  install_snmp
   command -v upsdrvsvcctl >/dev/null || fail 'NUT 2.8 required'
   systemctl mask --now nut-monitor.service
   systemctl enable nut.target nut-driver.target nut-driver-enumerator.service nut-server.service
@@ -237,6 +246,7 @@ case ${1:-} in
         /usr/bin/python3 -I lan.py configure "$2" "$3" "$4"
       fi
       /usr/bin/python3 -I control.py preflight
+      install_snmp
       snapshot=$(mktemp -d "$state/update.XXXXXX")
       cp -a "$base" "$snapshot/app"
       cp -a "$rule" "$snapshot/rule"

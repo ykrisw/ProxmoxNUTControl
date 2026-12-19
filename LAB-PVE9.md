@@ -1,6 +1,6 @@
 # Próba na osobnym węźle laboratoryjnym PVE 9
 
-1. Zapewnij lokalną konsolę, zasilanie awaryjne i brak produkcyjnych gości. Użyj samodzielnego węzła bez Corosync, uprzedniego NUT i innych mechanizmów sterowania UPS. Zapisz wyniki `pveversion -v`, `systemctl --failed`, `systemctl status pve-guests`, `ss -lnt`. Sprawdź źródła APT. Przejrzyj plan `apt-get -s install nut-server nut-client python3-flask gunicorn sudo openssl`. Nie kontynuuj, jeśli wystąpią kolizje z pakietami Proxmox.
+1. Zapewnij lokalną konsolę, zasilanie awaryjne i brak produkcyjnych gości. Użyj samodzielnego węzła bez Corosync, uprzedniego NUT i innych mechanizmów sterowania UPS. Zapisz wyniki `pveversion -v`, `systemctl --failed`, `systemctl status pve-guests`, `ss -lnt`. Sprawdź źródła APT. Przejrzyj plan `apt-get -s install nut-server nut-client nut-snmp python3-flask gunicorn sudo openssl`. Nie kontynuuj, jeśli wystąpią kolizje z pakietami Proxmox.
 2. Jako root z zaufanego katalogu źródeł uruchom `./manage.sh check`, po ustawieniu zapory wykonaj np. `./manage.sh install --clean-host 192.168.10.20 8443 192.168.10.50/32` z adresami laboratorium. Instalator nie dopuszcza usuwania pakietów przez APT. Przy przerwaniu ustawiania hasła po utworzeniu pliku owned użyj `./manage.sh password`. Nie usuwaj ręcznie plików NUT w celu obejścia kontroli konfliktów.
 3. Sprawdź `visudo -c`, `systemctl status pnc-guard pnc-web` i nasłuch tylko na wybranym IP i porcie HTTPS. Przed pierwszym zapisem brak odczytu UPS jest oczekiwany. Porównaj SHA-256 certyfikatu witryny z wynikiem `./manage.sh fingerprint` na konsoli PVE. Dla certyfikatu samopodpisanego zaakceptuj wyjątek wyłącznie po weryfikacji. Sprawdź ponowne otwarcie w tym samym profilu Firefox oraz odmowę spoza listy dostępu. Zapisz lokalną konfigurację z wyłączoną ochroną. Sprawdź `upsc -l 127.0.0.1`, `upsc qnapups@127.0.0.1` dla nazwy QNAP, `systemctl status nut-server` oraz `systemctl list-units 'nut-driver@*'`. Sprawdź, czy nut-monitor jest zamaskowany i nie działają równoległe procesy upsmon.
 4. Przed włączeniem LAN ustaw reguły zapory. Wybierz adres przypisany do aktywnego interfejsu. Zweryfikuj odczyt z uprawnionego adresu i blokadę spoza listy. Sprawdź klienta QNAP, zanotuj model i firmware. Jeśli firmware wymaga stałych danych logowania niespełniających reguł haseł, traktuj go jako niezweryfikowany. Nie obniżaj zasad dostępu.
@@ -31,3 +31,16 @@ Na OL wykonaj backup i aktualizację z Preview 1. Sprawdź własną nazwę i cer
 Na PVE 9.3.1 potwierdzono start pnc-link, prawidłowe odczyty fizycznego Eaton Ellipse PRO 1600 i komunikację QuTS hero. QNAP okresowo pytał o ups.test.result, a odpowiedź ERR VAR-NOT-SUPPORTED powodowała błędny czerwony status. Po aktualizacji obserwuj kilka cykli przez ponad 30 sekund. Zatrzymaj ruch klienta, sprawdź rozłączenie po 30 sekundach i powrót zielonego statusu po kolejnym zapytaniu.
 
 TrueNAS SCALE potwierdził uwierzytelnianie i zielony status. Na macOS Apple Silicon UPS Power Monitor odczytywał dane bez uwierzytelniania i odzyskał połączenie po rozłączeniu. Na Windows 11 LTSC 2024 WinNUT Client 2.1.7740.35837 odczytywał dane bez uwierzytelniania i miał zielony status po skorygowaniu reguł zapory LAB. Rzeczywiste wyłączanie awaryjne pozostaje nieprzetestowane.
+
+## Wyniki przekazane przez użytkownika · Preview 2 a72aecaf
+
+Na laboratoryjnym PVE 9.3.1 potwierdzono komunikację z Eaton Ellipse PRO 1600, QNAP QuTS hero, TrueNAS, macOS UPS Power Monitor i Windows WinNUT. Zniknęły cykliczne rozłączenia QNAP. Zegar działał poprawnie. OB uruchomiło licznik, a OL go wyzerowało.
+
+Po **symulacji 34% baterii** nastąpiło **rzeczywiste zamknięcie laboratoryjnego PVE** z VM 902 i LXC 901. Oba zadania zwróciły TASK OK. Powiodły się pełna deinstalacja z `--purge-nut`, ponowna instalacja oraz wznowienie po błędnym haśle. Wyłączanie klientów zewnętrznych pozostaje niepotwierdzone.
+
+## Do sprawdzenia fizycznego · Preview 3
+
+1. Zaktualizuj Preview 2 po wykonaniu kopii. Sprawdź sesję, certyfikat, konta, progi i przypisania IP.
+2. Dodaj identyczne UPS-y USB z różnymi numerami, SNMP i zdalny NUT. Po zmianie portów USB i restarcie porównaj numery i odczyty z tabliczkami oraz niezależnymi pomiarami.
+3. Na odizolowanych klientach sprawdź LIST UPS, aliasy, zanik pojedynczy i równoczesny, powrót OL i utratę komunikacji. Zapisz FSD i reakcję każdego klienta.
+4. Pod nadzorem lokalnym wyłącz host przed pozostałymi grupami i sprawdź reakcje na utratę serwera. Zweryfikuj powrót usług oraz purge i reinstalację z wcześniej obecnym i nieobecnym nut-snmp.

@@ -20,6 +20,8 @@ function rule(c){
   return c.mode==='off'? '': t('Wyłączenie |Shutdown ')+label[c.mode]
 }
 const errors={
+  identity:'Wykryj każdy UPS USB osobno. Identyczne modele muszą mieć różne numery seryjne i sterownik z filtrami USB.|Detect each USB UPS separately. Identical models require unique serial numbers and a driver supporting USB filters.',
+  assigned:'Najpierw przypisz klientów do innego UPS.|Reassign clients to another UPS first.',
   login:'Nieprawidłowe hasło administratora.|Incorrect administrator password.',
   limit:'Zbyt wiele prób logowania. Odczekaj 00:01:00.|Too many login attempts. Wait 00:01:00.',
   denied:'Brak dostępu z tego adresu lub źródła.|Access denied for this address or origin.',
@@ -96,13 +98,125 @@ function translate() {
   showScan()
   renderStatus()
 }
+let selectedUnit='', savedUSB
+const fleet=c=>[c,...(c.extra||[])]
+function fillUnits(id,c){
+  const node=$(id),prior=node.value
+  node.replaceChildren(...fleet(c).map(u=>new Option(u.name,u.name)))
+  if(fleet(c).some(u=>u.name===prior))node.value=prior
+  node.parentElement.hidden=!c.extra?.length
+}
+function sourceFields(){
+  const kind=$('kind').value
+  $('usbSource').hidden=kind!=='usb'
+  $('lanSource').hidden=kind==='usb'
+  $('snmpSource').hidden=kind!=='snmp-ups'
+  $('nutSource').hidden=kind!=='dummy-ups'
+}
+$('kind').onchange=sourceFields
+function selectUnit(u){
+  selectedUnit=u.name
+  savedUSB=u.usb
+  scan=null
+  put('found','')
+  $('usbPick').replaceChildren()
+  $('usbPick').hidden=true
+  $('kind').value=u.network?u.driver:'usb'
+  $('sourceIP').value=u.network?.address||''
+  $('remoteID').value=u.network?.remote||''
+  $('remotePort').value=u.network?.port||3493
+  $('community').value=''
+  $('ups').value=u.name
+  $('driver').value=u.network?'usbhid-ups':u.driver
+  $('serial').value=u.usb?.serial||''
+  $('level').value=u.level
+  $('mode').value=u.mode
+  duration(u.seconds).split(':').forEach((part,i)=>$(timeFields[i]).value=part)
+  sourceFields()
+  showStep()
+}
+$('newUPS').onclick=()=>{
+  selectUnit({name:'',driver:'usbhid-ups',mode:'off',seconds:300,level:30})
+  $('ups').focus()
+}
+$('usbPick').onchange=()=>{
+  const d=scan.devices[$('usbPick').value]
+  if(!d)return
+  $('driver').value=d.driver
+  $('serial').value=d.serial||''
+  savedUSB=d
+}
+function sourceData(){
+  const kind=$('kind').value
+  const data={name:$('ups').value,driver:kind==='usb'?$('driver').value:kind,mode:$('mode').value,seconds:timeout(),level:+$('level').value}
+  if(kind==='usb'){
+    if(savedUSB?.driver===data.driver)data.usb={...savedUSB}
+    if($('serial').value.trim()){
+      data.usb??={driver:data.driver}
+      data.usb.serial=$('serial').value.trim()
+    }else if(data.usb)delete data.usb.serial
+  }else{
+    const address=$('sourceIP').value
+    data.network=kind==='snmp-ups'?{address,community:$('community').value}:{address,port:+$('remotePort').value,remote:$('remoteID').value}
+  }
+  return data
+}
+function renderFleet(s){
+  const c=s.config
+  const names=fleet(c).map(u=>u.name)
+  for(const id of ['assigned','simUPS']){
+    if($(id)&&JSON.stringify(Array.from($(id).options,o=>o.value))!==JSON.stringify(names))fillUnits(id,c)
+  }
+  const list=$('fleet')
+  list.replaceChildren()
+  $('warning').hidden=!(c.extra?.length||current==='hardware'&&selectedUnit!==c.name)
+  for(const [i,u] of fleet(c).entries()){
+    const item=i?s.groups?.find(g=>g.name===u.name):s
+    const v=item?.values||{},g=item?.guard
+    const row=document.createElement('article')
+    row.className='card supply'
+    const title=document.createElement('strong')
+    title.textContent=u.name+(i?'':' · Proxmox')
+    const details=document.createElement('p')
+    const reading=(k,unit)=>v[k]!=null?v[k]+unit:'—'
+    details.textContent=[
+      [v['device.mfr']||v['ups.mfr']||u.usb?.manufacturer,v['device.model']||v['ups.model']||u.usb?.model,u.usb?.serial,u.network?.address].filter(Boolean).join(' '),
+      v['ups.status']?power(v['ups.status']):t('Brak odczytu|No reading'),
+      t('Bateria |Battery ')+reading('battery.charge','%'),
+      t('Obciążenie |Load ')+reading('ups.load','%'),
+      reading('input.voltage',' V'),t('Pozostało |Runtime ')+duration(v['battery.runtime']),
+      g?.source==='battery'||g?.lost!=null?t('Awaria |Outage ')+duration(g.elapsed):'',
+      u.mode==='off'?t('Ochrona wyłączona|Protection disabled'):(i?'FSD · ':'')+rule(u),
+      g?.fired?'FSD':'',u.mode!=='off'&&!g?t('Ochrona niedostępna|Protection unavailable'):''
+    ].filter(Boolean).join(' · ')
+    const controls=document.createElement('div')
+    controls.className='row'
+    const button=(pair,fn)=>{
+      const b=document.createElement('button')
+      b.textContent=t(pair);b.onclick=fn;controls.append(b)
+    }
+    button('Edytuj|Edit',()=>{selectUnit(u);$('ups').focus()})
+    if(i){
+      button('Przypisz Proxmox|Assign Proxmox',()=>change('unit',{old:u.name,host:true}))
+      button('Usuń|Delete',()=>change('unit',{old:u.name}))
+    }
+    row.append(title,details,controls)
+    list.append(row)
+  }
+}
+
 function showStep(){
-  fields.forEach((f,i)=>f.hidden=i!==step)
+  const group=current==='hardware'&&selectedUnit!==snapshot?.config.name
+  fields.forEach((f,i)=>f.hidden=i!==step&&!(group&&i===2))
+  $('supplyPanel').hidden=current!=='hardware'
+  if(group)$('warning').hidden=false
+  put('sourceTitle',current==='hardware'?(selectedUnit||t('Nowy UPS|New UPS')):'UPS')
+  put('policyTitle',t(group?'Ochrona grupy · tylko FSD|Group protection · FSD only':'Ochrona hosta|Host protection'))
   $('back').hidden=step===0||!!snapshot?.configured
   put('configTitle',snapshot?.configured?document.querySelector('nav .active')?.textContent:t('Pierwsza konfiguracja|Initial setup'))
   put('next',t(snapshot?.configured||step===2?'Zastosuj|Apply':'Dalej →|Next →'))
   const config={mode:$('mode').value,seconds:timeout(),level:$('level').value}
-  put('summary',[$('ups').value,$('driver').value,$('listen').value+':3493'].join(' · ')+'\n'+(rule(config)||t('Ochrona wyłączona|Protection disabled')))
+  put('summary',[$('ups').value,$('kind').value==='usb'?$('driver').value:$('kind').value,$('listen').value+':3493'].join(' · ')+'\n'+(rule(config)||t('Ochrona wyłączona|Protection disabled')))
 }
 const sections=['hardware','settings','protection']
 let current='home',editing=''
@@ -142,7 +256,7 @@ $('add').onclick=()=>account()
 function load(c){
   for(const key of ['driver','listen','level','mode']) $(key).value=c[key]
   duration(c.seconds).split(':').forEach((part,i)=>$(timeFields[i]).value=part)
-  $('ups').value=c.name
+  selectUnit(c)
   $('accounts').replaceChildren()
   c.users.forEach(account)
   initialized=true
@@ -161,6 +275,7 @@ const events={
   'SIM POWER OFF':'Symulacja wyłączenia hosta|Simulated host shutdown',
   'POWER OFF':'Rozpoczęto wyłączanie hosta|Host shutdown initiated',
   'BLOCKED: /etc/killpower':'Wyłączenie zablokowane przez /etc/killpower|Shutdown blocked by /etc/killpower',
+  'SHUTDOWN UPSTREAM FSD':'FSD ze zdalnego serwera|FSD from remote server',
   'SHUTDOWN POLICY':'Spełniono warunek wyłączenia|Shutdown condition met',
   'SHUTDOWN CRITICAL':'Krytyczny stan baterii|Critical battery condition',
   'SHUTDOWN COMM LOST':'Utracono łączność podczas awarii zasilania|Communication lost during outage',
@@ -171,6 +286,7 @@ const events={
 }
 function power(status=''){
   const flags=status.split(/\s+/)
+  if(flags.includes('FSD'))return t('FSD · wymuszone wyłączenie|FSD · forced shutdown')
   if(flags.includes('OFF'))return t('Wyjście UPS wyłączone|UPS output off')
   if(flags.includes('BYPASS'))return t('Tryb obejścia|Bypass mode')
   if(flags.includes('CAL'))return t('Kalibracja|Calibration')
@@ -183,6 +299,11 @@ function historyLine(line){
   if(!match)return ''
   const [,date,key]=match
   let label=''
+  if(key.startsWith('GROUP ')){
+    const [,name,...parts]=key.split(' ')
+    const rest=parts.join(' ')
+    return date+'  '+name+' · '+(rest.startsWith('UPS ')?power(rest.slice(4)):rest==='FSD'?'FSD':t(events[rest]||'Reguła grupy|Group rule'))
+  }
   if(Object.hasOwn(events,key))label=t(events[key])
   else if(key.startsWith('UPS '))label=power(key.slice(4))
   else if(/^APPLY [A-Za-z][\w-]*$/.test(key))label=t('Zastosowano konfigurację UPS |Applied UPS configuration for ')+key.slice(6)
@@ -264,6 +385,7 @@ function renderStatus(){
   $('fill').classList.toggle('ob',s.guard?.source==='battery')
   for(const [key,unit] of [['input.voltage',' V'],['ups.load','%']])put(key,v[key]!=null?v[key]+unit:'—')
   put('battery.runtime',duration(v['battery.runtime']))
+  renderFleet(s)
   renderDevices(s)
   put('timeline',s.events.map(historyLine).filter(Boolean).reverse().join('\n')||t('Brak zdarzeń|No events'))
   put('recent',s.events.map(historyLine).filter(Boolean).slice(-4).reverse().join('\n')||t('Brak zdarzeń|No events'))
@@ -299,6 +421,7 @@ async function refresh(){
 async function change(action,data){
   if(busy)return
   const questions={
+    unit:'Zmienić konfigurację UPS i ponownie uruchomić NUT? Sprawdź przypisanie Proxmoxa i reguły FSD.|Change UPS configuration and restart NUT? Check Proxmox assignment and FSD policies.',
     device:'Zastosować zmiany i ponownie uruchomić NUT?|Apply changes and restart NUT?',
     save:'Zastosować konfigurację? Zmiana reguły może uruchomić wyłączanie hosta.|Apply configuration? Changing the rule may trigger host shutdown.',
     restore:'Przywrócić konfigurację z kopii? Może to uruchomić wyłączanie hosta.|Restore the backup? This may trigger host shutdown.',
@@ -314,11 +437,12 @@ async function change(action,data){
   busy=false
   if(ok){
     message('')
-    if(['save','device','restore'].includes(action)){
+    if(['save','unit','device','restore'].includes(action)){
       scan=null;put('found','');initialized=false
       $('editor').hidden=true
       $('clientPassword').value=''
-      current=action==='device'?'devices':'home'
+      $('community').value=''
+      current=action==='unit'?'hardware':action==='device'?'devices':'home'
     }
     await refresh()
   }
@@ -405,7 +529,13 @@ $('scan').onclick=async()=>{
   put('found','…')
   scan=await api('scan')
   if(!scan){put('found','');return}
-  if(scan.drivers.length===1)$('driver').value=scan.drivers[0]
+  const picker=$('usbPick')
+  picker.replaceChildren(new Option(t('Wybierz UPS USB|Choose USB UPS'),''))
+  scan.devices.forEach((d,i)=>{
+    if(scan.drivers.includes(d.driver))picker.add(new Option([d.manufacturer,d.model,d.vendorid,d.productid,d.serial,d.driver].filter(Boolean).join(' · '),i))
+  })
+  picker.hidden=picker.options.length<3
+  if(picker.options.length===2){picker.selectedIndex=1;picker.onchange()}
   showScan()
 }
 $('wizard').oninput=showStep
@@ -430,15 +560,17 @@ $('wizard').onsubmit=e=>{
   if(!snapshot?.configured && step<2){step++;showStep();return}
   if(timeFields.some(key=>!$(key).validity.valid)||timeout()<5||timeout()>86400)return message('Ustaw czas od 00:00:05 do 24:00:00. Minuty i sekundy muszą mieścić się w zakresie 0–59.|Set a duration from 00:00:05 to 24:00:00. Minutes and seconds must be between 0 and 59.')
   if(!$('level').validity.valid)return message('Ustaw próg baterii od 1% do 100%.|Set the battery threshold from 1% to 100%.')
-  const usb=scan?.devices.length===1 && scan.devices[0].driver===$('driver').value?scan.devices[0]:undefined
-  change('save',{usb,qnap_compat:false,name:$('ups').value,driver:$('driver').value,listen:$('listen').value,users,mode:$('mode').value,seconds:timeout(),level:+$('level').value})
+  if($('kind').value==='usb'&&!$('usbPick').hidden&&!$('usbPick').value)return message(errors.identity)
+  const unit=sourceData()
+  if(current==='hardware')return change('unit',{old:selectedUnit,unit})
+  change('save',{...unit,qnap_compat:false,listen:$('listen').value,users})
 }
 for(const action of ['backup','restore','restart'])$(action).onclick=()=>change(action)
-for(const id of ['ob','ol'])if($(id))$(id).onclick=()=>!$('soc').value||!$('soc').validity.valid?message('Ustaw poziom baterii od 0% do 100%.|Set the battery level from 0% to 100%.'):change('simulate',{status:id.toUpperCase(),charge:$('soc').value})
+for(const id of ['ob','ol'])if($(id))$(id).onclick=()=>!$('soc').value||!$('soc').validity.valid?message('Ustaw poziom baterii od 0% do 100%.|Set the battery level from 0% to 100%.'):change('simulate',{ups:$('simUPS').value,status:id.toUpperCase(),charge:$('soc').value})
 const localIP=()=>snapshot.host||location.hostname
 const systemLabel=os=>os==='Other'?t('Inny system|Other'):os
 const qnap=os=>os.startsWith('QNAP ')
-const alias=os=>qnap(os)?'qnapups':os==='Synology DSM'?'ups':snapshot.config.name
+const alias=(os,name)=>qnap(os)?'qnapups':os==='Synology DSM'?'ups':name
 function profile(){
   const os=$('os').value
   const fixed=qnap(os)||os==='Synology DSM'
@@ -448,12 +580,13 @@ function profile(){
     fixed?'Profil DSM · upsmon · tylko secondary. Ogranicz port 3493 na zaporze.|DSM profile · upsmon · secondary only. Restrict port 3493 at the firewall.':
     os==='TrueNAS'?'Wymagane konto secondary.|A secondary account is required.':
     'Dla samego odczytu pozostaw oba pola puste.|For read-only polling leave both fields empty.'
-  put('profile',alias(os)+'@'+snapshot.config.listen+':3493 · '+t(hint)+(fixed?'':' '+t('Puste hasło zachowuje istniejące konto. Nowe hasło 1–501 znaków A–Z, a–z, 0–9, _, . lub -.|Blank password keeps an existing account. New password 1–501 characters A–Z, a–z, 0–9, _, . or -.')))
+  put('profile',alias(os,$('assigned').value)+'@'+snapshot.config.listen+':3493 · '+t(hint)+(fixed?'':' '+t('Puste hasło zachowuje istniejące konto. Nowe hasło 1–501 znaków A–Z, a–z, 0–9, _, . lub -.|Blank password keeps an existing account. New password 1–501 characters A–Z, a–z, 0–9, _, . or -.')))
 }
 function editor(d={}){
   editing=d.ip||''
   $('clientName').value=d.name||''
   $('clientIP').value=editing
+  $('assigned').value=d.ups||snapshot.config.name
   $('os').value=d.os||'Linux'
   $('username').value=d.user||''
   $('clientPassword').value=''
@@ -463,6 +596,7 @@ function editor(d={}){
   $('clientName').focus()
 }
 $('manageDevices').onclick=()=>page('devices')
+$('assigned').onchange=profile
 $('os').onchange=profile
 $('newDevice').onclick=()=>editor()
 $('cancelDevice').onclick=()=>{$('editor').hidden=true;$('clientPassword').value=''}
@@ -472,7 +606,7 @@ $('editor').onsubmit=e=>{
   if(ip===localIP()||snapshot.config.devices?.some(d=>d.ip===ip&&ip!==editing))
     return message('Adres IP jest już używany.|This IP address is already in use.')
   const fixed=$('credentials').hidden
-  change('device',{old:editing,name:$('clientName').value.trim(),ip,os:$('os').value,user:fixed?'':$('username').value.trim(),password:fixed?'':$('clientPassword').value})
+  change('device',{old:editing,ups:$('assigned').value,name:$('clientName').value.trim(),ip,os:$('os').value,user:fixed?'':$('username').value.trim(),password:fixed?'':$('clientPassword').value})
 }
 $('deleteDevice').onclick=()=>change('device',{old:editing})
 function renderDevices(s){
@@ -490,7 +624,7 @@ function renderDevices(s){
       row.dataset.ip=d.ip
       row.open=open.has(d.ip)
       const top=document.createElement('summary')
-      for(const value of [d.name,systemLabel(d.os),d.ip,connected?t('Połączono|Connected'):t('Rozłączono|Disconnected')]){
+      for(const value of [d.name,systemLabel(d.os),d.ip,'UPS · '+(d.ups||s.config.name),connected?t('Połączono|Connected'):t('Rozłączono|Disconnected')]){
         const part=document.createElement('span')
         part.textContent=value
         top.append(part)
@@ -500,7 +634,7 @@ function renderDevices(s){
       const more=document.createElement('div')
       more.className='row'
       const text=document.createElement('p')
-      text.textContent=[d.local?s.config.name:alias(d.os),d.user,info?.method,info?t('Od ostatniej komunikacji |Last communication ')+duration(info.age):t('Brak potwierdzenia|No confirmation')].filter(Boolean).join(' · ')
+      text.textContent=[d.local?s.config.name:alias(d.os,d.ups||s.config.name),d.user,info?.method,info?t('Od ostatniej komunikacji |Last communication ')+duration(info.age):t('Brak potwierdzenia|No confirmation')].filter(Boolean).join(' · ')
       more.append(text)
       if(!d.local){
         const edit=document.createElement('button')

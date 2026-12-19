@@ -1,6 +1,6 @@
-# ProxmoxNUTControl · Preview 2
+# ProxmoxNUTControl · Preview 3
 
-Panel PL/EN dla jednego UPS USB na samodzielnym węźle Proxmox VE.
+Panel PL/EN dla UPS-ów USB, SNMP i zdalnych NUT na samodzielnym węźle Proxmox VE.
 Wersja laboratoryjna. Nie instalować na produkcji. [Architektura](ARCHITECTURE.md) · [Raport testów](TEST-REPORT.md)
 
 ## Symulator bez roota
@@ -83,15 +83,27 @@ Aktualizacja zachowuje istniejący certyfikat, także wydany przez poprzedni lok
 
 ## Konfiguracja NUT
 
-1. Podłącz jeden UPS. Użyj wykrywania USB. Jeden rozpoznany wynik wybiera sterownik automatycznie. Przy wielu wynikach sprawdź model i odłącz pozostałe urządzenia. Identyfikator musi zaczynać się literą. Profil QNAP automatycznie dodaje alias qnapups w LAN.
+1. Podłącz jeden UPS. Użyj wykrywania USB. Jeden rozpoznany wynik wybiera sterownik automatycznie. Przy wielu wynikach sprawdź model i numer seryjny. Identyfikator musi zaczynać się literą. Profil QNAP automatycznie dodaje alias qnapups w LAN.
 2. Pozostaw 127.0.0.1 lub wskaż konkretny adres IPv4 interfejsu serwera. Najpierw ogranicz TCP 3493 na zaporze PVE do zaufanych klientów. NUT pozwala na anonimowe odczyty, a protokół w tym profilu nie wymusza TLS. Konta secondary służą do monitorowania, nie mają uprawnień do poleceń UPS. Każdy klient powinien mieć własne konto.
 3. Przy pierwszym zapisie pozostaw ochronę wyłączoną. Sprawdź stan usług, odczyty i logi. Zapis uruchamia enumerację, restart sterowników oraz upsd. Przy błędzie następuje próba przywrócenia poprzedniej konfiguracji. Nie restartuj usług podczas awarii zasilania.
 4. Na komputerze klienckim sprawdź `upsc qnapups@HOST:3493`. W kliencie NUT dla Windows, macOS, Linux lub TrueNAS podaj ten sam identyfikator, host i port. Przykład dla upsmon 2.8 to `MONITOR qnapups@HOST 1 NAZWA HASŁO secondary`. Na QNAP wybierz sieciowy UPS i podaj IP. Wymagania dotyczące kont zależą od firmware. Klientów skonfiguruj do samodzielnej reakcji na OB/LB. Test LOGIN i ograniczenia QuTS hero opisuje [procedura laboratoryjna](LAB-PVE9.md).
 5. Sprawdź zamykanie każdego gościa, ustawienia kolejności i limity czasu PVE oraz obsługę ACPI lub QEMU Guest Agent. Pozostaw rezerwę na wyłączenie gości i hosta. Dopiero wtedy wybierz próg czasowy (5–86400 s), poziom (1–100%), dowolny warunek lub oba. Przy aktywnej awarii zapis lub przywrócenie może skutkować natychmiastowym wyłączeniem.
 
-## Preview 2 i urządzenia
+## Preview 3 · wiele UPS-ów
 
-Aktualizację z Preview 1 wykonaj przy zasilaniu sieciowym poleceniem `./manage.sh update` z rozpakowanego katalogu. Profile zapisane jako TrueNAS SCALE lub TrueNAS CORE są odczytywane jako TrueNAS z zachowaniem kont i adresów. Istniejące ustawienia, nazwa UPS, konta, hasła i certyfikat pozostają. Adresów klientów nie da się wywnioskować z samych kont. Wprowadź je w zakładce **Urządzenia**. Nie importujemy obcej konfiguracji.
+Zrób kopię ustawień. Na laboratoryjnym PVE przy zasilaniu sieciowym uruchom jako root `./manage.sh update` z nowego katalogu. Instalator wymaga dostępu do pakietu nut-snmp. Przy aktualizacji z Preview 2 dotychczasowy UPS zasila Proxmoxa. Urządzenia bez pola ups automatycznie należą do niego. Nie dodawaj ich ponownie. Sprawdź przypisania przed włączeniem ochrony.
+
+- W zakładce **UPS** dodaj kolejne źródła z unikalnymi nazwami. W **Urządzeniach** wybierz UPS dla każdego IP. Zanim usuniesz UPS, przenieś klientów i w razie potrzeby hosta. Reguła pozostaje przy UPS. Po zmianie źródła Proxmoxa sprawdź jej progi.
+- USB wymaga rozróżnialnych urządzeń. Przy identycznych VID/PID wymagane są unikalne trwałe numery seryjne. Porównaj je z urządzeniami. Sterowniki bcmxcp_usb i richcomm_usb stosuj jako jedyne źródło USB. Nie zgaduj kolejności po restarcie.
+- Dla SNMP podaj stały IPv4 i community tylko do odczytu (SNMPv2c, automatyczny MIB). Dla zdalnego NUT podaj IPv4, port i nazwę dostępną przez anonimowy odczyt. Używaj wydzielonej sieci. Chroń kopie ustawień zawierające sekrety.
+- Przy wielu UPS-ach dostęp LAN wymaga rejestracji źródłowego IP. Każdy klient widzi swoją grupę i jej aliasy. Konta upsd pozostają wspólne. Nie łącz klientów różnych grup za jednym NAT.
+- Tylko UPS hosta może zainicjować zamknięcie PVE. Reguły pozostałych grup zgłaszają FSD w lokalnym upsd dla konkretnej nazwy. Restart NUT przy zapisie przerywa połączenia i może skasować FSD. Zmieniaj ustawienia przy stabilnym zasilaniu.
+- **Po wyłączeniu centralnego PVE wszystkie grupy tracą ten serwer NUT i jego ochronę.** Klienci mogą niezależnie wyłączyć się po utracie łączności. Ustal ich lokalne reakcje, zapewnij niezależne monitorowanie tam, gdzie wymagane, i przetestuj kolejność zamykania. Dostarczenie FSD przy awarii komunikacji nie jest gwarantowane.
+- Po usunięciu aplikacji bez purge przy wielu UPS-ach pozostaje lokalny nasłuch bez publikowania grup w LAN. Opcja `--purge-nut` obejmuje nut-snmp tylko gdy pakiet został doinstalowany przez aplikację.
+
+## Urządzenia
+
+Aktualizację z Preview 1 wykonaj przy zasilaniu sieciowym poleceniem `./manage.sh update` z rozpakowanego katalogu. Profile zapisane jako TrueNAS SCALE lub TrueNAS CORE są odczytywane jako TrueNAS z zachowaniem kont i adresów. Istniejące ustawienia, nazwa UPS, konta, hasła i certyfikat pozostają. W przypadku Preview 1 adresów klientów nie da się wywnioskować z samych kont. Wprowadź je w zakładce **Urządzenia**. Nie importujemy obcej konfiguracji.
 
 Kreator pojawia się przy pierwszym uruchomieniu bez zapisanej konfiguracji. Później w zakładce **UPS** zmienisz sterownik, skan USB i własną nazwę. **Ustawienia** zawierają adres nasłuchu i konta. **Ochrona Proxmox** dotyczy tylko lokalnego hosta. **Historia** pokazuje ostatnie zdarzenia aplikacji. **Diagnostyka** zawiera identyfikatory, usługi, parametry NUT, dziennik, restart i kopię ustawień.
 
@@ -102,7 +114,7 @@ Kreator pojawia się przy pierwszym uruchomieniu bez zapisanej konfiguracji. Pó
 
 ### Profile
 
-| System | Zachowanie Preview 2 |
+| System | Zachowanie Preview 3 |
 |---|---|
 | QNAP QTS i QuTS hero | Dodanie urządzenia udostępnia `qnapups`. Odczyt bez LOGIN jest możliwy. Nie ma domyślnego hasła QNAP. Jeżeli konkretne oprogramowanie wymaga `admin`, użyj istniejącego konta albo dodaj je z właściwym hasłem w Ustawieniach. Odpowiedź `ERR VAR-NOT-SUPPORTED` na poprawne `GET VAR` dla znanego UPS potwierdza komunikację. Klient otrzymuje oryginalny błąd bez zastępczej wartości. |
 | Synology DSM | Alias `ups`. Dla aktywnego profilu LAN, jeśli nie ma własnego konta upsmon ani monuser, powstaje wyłącznie secondary `upsmon` ze znanym hasłem zgodności `secret`. Usługa LAN dopuszcza ten login i wariant `monuser` wyłącznie z adresów DSM. Po usunięciu ostatniego DSM konto automatyczne znika. Ręcznie zdefiniowane konta mają pierwszeństwo i własne hasła. |

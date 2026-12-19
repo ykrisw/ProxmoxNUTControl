@@ -41,6 +41,7 @@ class PanelData(unittest.TestCase):
             [
                 dict(
                     driver="usbhid-ups",
+                    serial="private",
                     manufacturer="Eaton",
                     model="Ellipse PRO 1600",
                     desc="Eaton Ellipse PRO 1600",
@@ -66,13 +67,16 @@ class PanelData(unittest.TestCase):
                 ("idProduct", "AABB"),
                 ("manufacturer", "Company"),
                 ("product", "Series"),
+                ("serial", "A001"),
             ):
                 (device / key).write_text(label + "\n")
             result = scan_devices(raw, sysfs=root)[0]
             if name == "1-1":
                 self.assertEqual(result["desc"], "Company Series")
+                self.assertEqual(result["serial"], "A001")
             else:
                 self.assertNotIn("desc", result)
+                self.assertNotIn("serial", result)
 
     def test_usb_save(self):
         device = scan_devices(
@@ -96,7 +100,7 @@ class PanelData(unittest.TestCase):
             {"model": 'bad"\n[foreign]'},
             {"vendorid": ".*"},
             {"driver": "blazer_usb"},
-            {"serial": "unknown"},
+            {"serial": ".*"},
         ):
             with self.assertRaises(ValueError):
                 self.ctl.request("save", {**c, "usb": {**device, **invalid}})

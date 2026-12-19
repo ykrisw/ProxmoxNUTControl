@@ -201,7 +201,16 @@ def probe():
 
 if __name__ == "__main__":
     os.umask(0o077)
-    if sys.argv[1] == "check":
+    if sys.argv[1] == "resume":
+        cfg = settings()
+        if validate(*sys.argv[2:5]) != (
+            cfg["PNC_IP"],
+            cfg["PNC_PORT"],
+            cfg["PNC_CLIENTS"],
+        ):
+            sys.exit("Resume with the original LAN settings")
+        verify_pair(ROOT / "server.crt", ROOT / "server.key", cfg["PNC_IP"])
+    elif sys.argv[1] == "check":
         check(*sys.argv[2:5])
         options(sys.argv[2], tuple(sys.argv[5:]))
     else:

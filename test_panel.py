@@ -40,12 +40,69 @@ class PanelData(unittest.TestCase):
             devices,
             [
                 dict(
-                    driver="usbhid-ups", manufacturer="Eaton", model="Ellipse PRO 1600"
+                    driver="usbhid-ups",
+                    manufacturer="Eaton",
+                    model="Ellipse PRO 1600",
+                    desc="Eaton Ellipse PRO 1600",
                 ),
-                dict(driver="blazer_usb", manufacturer="Other", model="Lab UPS"),
+                dict(
+                    driver="blazer_usb",
+                    manufacturer="Other",
+                    model="Lab UPS",
+                    desc="Other Lab UPS",
+                ),
             ],
         )
         self.assertEqual(scan_devices("Scanning USB bus."), [])
+
+    def test_usb_missing_labels(self):
+        root = self.ctl.root
+        raw = "driver = usbhid-ups\nvendorid = 1234\nproductid = aabb"
+        for name in ("1-1", "1-2"):
+            device = root / name
+            device.mkdir()
+            for key, label in (
+                ("idVendor", "1234"),
+                ("idProduct", "AABB"),
+                ("manufacturer", "Company"),
+                ("product", "Series"),
+            ):
+                (device / key).write_text(label + "\n")
+            result = scan_devices(raw, sysfs=root)[0]
+            if name == "1-1":
+                self.assertEqual(result["desc"], "Company Series")
+            else:
+                self.assertNotIn("desc", result)
+
+    def test_usb_save(self):
+        device = scan_devices(
+            "[nutdev1]\ndriver = usbhid-ups\nvendor = Example\nproduct = Series 7\nvendorid = 12AB\nproductid = 0x00CD"
+        )[0]
+        c = {**DEFAULT, "users": {"tiny": "1"}}
+        self.ctl.request("save", {**c, "usb": device})
+        self.ctl.request("save", {**c, "level": 60})
+        conf = (self.ctl.root / "ups.conf").read_text()
+        for entry in (
+            'vendorid = "12ab"',
+            'productid = "00cd"',
+            'default.device.mfr = "Example"',
+            'default.device.model = "Series 7"',
+            'desc = "Example Series 7"',
+        ):
+            self.assertIn(entry, conf)
+        with patch.object(self.ctl, "sample", return_value={"battery.runtime": "1892"}):
+            self.assertEqual(self.ctl.status()["values"]["battery.runtime"], "1892")
+        for invalid in (
+            {"model": 'bad"\n[foreign]'},
+            {"vendorid": ".*"},
+            {"driver": "blazer_usb"},
+            {"serial": "unknown"},
+        ):
+            with self.assertRaises(ValueError):
+                self.ctl.request("save", {**c, "usb": {**device, **invalid}})
+        self.assertEqual(self.ctl.read()["usb"], device)
+        self.ctl.request("save", {**c, "driver": "blazer_usb"})
+        self.assertNotIn("usb", self.ctl.read())
 
     def test_scan_and_empty(self):
         self.ctl.demo = False

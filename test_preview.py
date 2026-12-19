@@ -117,7 +117,6 @@ class Preview(unittest.TestCase):
     def test_api(self):
         password = self.root / "admin"
         password.write_text(app.generate_password_hash("test-only"))
-        app.sessions.clear()
         app.attempts.clear()
         client = app.app.test_client()
         with patch.object(app, "live", False), patch.object(
@@ -138,6 +137,41 @@ class Preview(unittest.TestCase):
                     client.post("/api/" + action, json=data, headers=h).status_code,
                     code,
                 )
+
+    def test_persistent_sessions(self):
+        password = self.root / "admin"
+        password.write_text(app.generate_password_hash("test-admin-123"))
+        app.attempts.clear()
+        client = app.app.test_client()
+
+        def login():
+            return {
+                "X-Session": client.post("/api/login", json="test-admin-123").json[
+                    "token"
+                ]
+            }
+
+        def status(h):
+            return client.post("/api/status", json={}, headers=h).status_code
+
+        with patch.object(app, "password", password), patch.object(
+            app, "Control", return_value=self.c
+        ):
+            first, other = login(), login()
+            files = list((self.root / "sessions").iterdir())
+            self.assertEqual(len(files), 2)
+            for path in files:
+                self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+                self.assertNotIn(first["X-Session"], path.name + path.read_text())
+            with patch("app.time.monotonic", return_value=10**12):
+                self.assertEqual(status(first), 200)
+            self.assertEqual(
+                client.post("/api/logout", json={}, headers=first).status_code, 200
+            )
+            self.assertEqual(status(first), 401)
+            self.assertEqual(status(other), 200)
+            password.write_text(app.generate_password_hash("another-admin-123"))
+            self.assertEqual(status(other), 401)
 
     def test_independent_guard(self):
         self.c.apply({**self.conf, "mode": "time", "seconds": 5})

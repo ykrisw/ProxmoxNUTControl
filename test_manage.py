@@ -36,6 +36,8 @@ cmd=${0##*/}
 echo "$cmd $1" >> "$ROOT/ops"
 case $cmd in
  pveversion) echo pve-manager/9.1 ;;
+ apt-get) if [[ $1 == --no-remove && -f $ROOT/stop-apt ]]; then exit 1; fi ;;
+ runuser) if [[ -f $ROOT/stop-ready ]]; then exit 1; fi ;;
  dpkg) if [[ -e $ROOT/dependency ]]; then exit 1; fi ;;
  dpkg-query|getent|pgrep) exit 1 ;;
  systemctl)
@@ -50,8 +52,11 @@ case $cmd in
    /usr/bin/install "${args[@]}" ;;
  visudo) /bin/cat >/dev/null ;;
  python3)
-   if [[ $3 == configure ]]; then touch "$ROOT/etc/pnc/lan.env"; fi
-   if [[ ${*: -1} == password ]]; then touch "$ROOT/etc/pnc/admin"; fi ;;
+   if [[ $3 == configure ]]; then echo config > "$ROOT/etc/pnc/lan.env"; fi
+   if [[ ${*: -1} == password ]]; then
+     if [[ -f $ROOT/interrupt ]]; then exit 1; fi
+     echo hash > "$ROOT/etc/pnc/admin"
+   fi ;;
  ss) echo "${PORT:-}" ;;
 esac
 """)
@@ -82,6 +87,43 @@ esac
     def install(self):
         self.invoke("install", "--clean-host", "192.168.5.1", "8443", "192.168.5.10/32")
         self.assertTrue((self.root / "var/lib/pnc/owned").exists())
+
+    def test_resume_packages_and_readiness(self):
+        args = ("install", "--clean-host", "192.168.5.1", "8443", "192.168.5.10/32")
+        for stage in ("stop-apt", "stop-ready"):
+            stop = self.root / stage
+            stop.touch()
+            self.invoke(*args, success=False)
+            self.assertTrue((self.root / "var/lib/pnc/installing").is_file())
+            stop.unlink()
+        admin = self.root / "etc/pnc/admin"
+        admin.write_text("preserved")
+        self.install()
+        self.assertEqual(admin.read_text(), "preserved")
+        self.assertFalse((self.root / "var/lib/pnc/installing").exists())
+
+    def test_interrupted(self):
+        stop = self.root / "interrupt"
+        stop.touch()
+        self.invoke(
+            "install",
+            "--clean-host",
+            "192.168.5.1",
+            "8443",
+            "192.168.5.10/32",
+            success=False,
+        )
+        stop.unlink()
+        self.assertIn("Resuming", self.invoke("check").stdout)
+        nut = self.root / "etc/nut"
+        nut.mkdir()
+        (nut / "ups.conf").write_text("[foreign]\n")
+        self.invoke("check", success=False)
+        (nut / "ups.conf").write_text("# no UPS")
+        self.install()
+        self.invoke("check", success=False)
+        (self.root / "etc/pnc/admin").unlink()
+        self.install()
 
     def test_lifecycle(self):
         self.invoke("check")

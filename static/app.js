@@ -57,7 +57,7 @@ async function api(action,data={}){
   try {
     r=await fetch('/api/'+action,{method:'POST',headers:{'Content-Type':'application/json','X-Session':token},body:JSON.stringify(data)})
   } catch {message(errors.network);return null}
-  if(r.status===401 && token){location.reload();return null}
+  if(r.status===401 && token){await forget();return null}
   const result=await r.json().catch(()=>null)
   if(r.ok && result)return result
   const code=({401:'login',429:'limit',403:'denied',413:'large'})[r.status] || result?.error
@@ -114,7 +114,7 @@ $('theme').onclick=()=>{localStorage.theme=localStorage.theme==='light'?'dark':'
 function account(name=''){
   const row=document.createElement('div')
   row.className='row'
-  row.innerHTML='<input required pattern="[A-Za-z][A-Za-z0-9_\\-]{0,30}" autocomplete="off"><input type="password" minlength="12" maxlength="80" autocomplete="new-password"><button type="button">×</button>'
+  row.innerHTML='<input required pattern="[A-Za-z][A-Za-z0-9_\\-]{0,30}" autocomplete="off"><input type="password" autocomplete="new-password"><button type="button">×</button>'
   const [user,pwd,remove]=row.children
   user.value=name
   user.readOnly=!!name
@@ -247,6 +247,10 @@ function renderStatus(){
     return
   }
   const v=s.values, status=v['ups.status'], charge=Number(v['battery.charge'])
+  const usb=s.config.usb||{}
+  const make=v['device.mfr']||v['ups.mfr']||usb.manufacturer||''
+  const model=v['device.model']||v['ups.model']||usb.model||''
+  put('device',model.toLowerCase().startsWith(make.toLowerCase())?model:[make,model].filter(Boolean).join(' '))
   put('name',s.config.name+' / '+s.config.driver)
   put('updated',new Date(receivedAt).toLocaleTimeString(en?'en-GB':'pl-PL',{hour12:false}))
   put('status',status?power(status):s.read_error?t(errors[s.read_error]||errors.offline):t('Brak odczytu|No reading'))
@@ -299,9 +303,49 @@ async function change(action,data){
   busy=false
   if(ok){
     message('')
-    if(['save','restore'].includes(action)){initialized=false;page('home')}
+    if(['save','restore'].includes(action)){scan=null;put('found','');initialized=false;page('home')}
     await refresh()
   }
+}
+// Keep the bearer outside localStorage. The wrapping key is non-exportable.
+async function sessionStore(mode, value){
+  const db=await new Promise((resolve,reject)=>{
+    const req=indexedDB.open('pnc',1)
+    req.onupgradeneeded=()=>req.result.createObjectStore('sessions')
+    req.onsuccess=()=>resolve(req.result)
+    req.onerror=()=>reject(req.error)
+  })
+  try{
+    return await new Promise((resolve,reject)=>{
+      const tx=db.transaction('sessions',mode==='get'?'readonly':'readwrite')
+      const store=tx.objectStore('sessions')
+      const req=mode==='put'?store.put(value,'admin'):store[mode]('admin')
+      tx.oncomplete=()=>resolve(req.result)
+      tx.onabort=()=>reject(tx.error)
+    })
+  }finally{db.close()}
+}
+async function remember(value){
+  const key=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt'])
+  const iv=crypto.getRandomValues(new Uint8Array(12))
+  const data=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(value))
+  await sessionStore('put',{key,iv,data})
+}
+async function resume(){
+  try{
+    const saved=await sessionStore('get')
+    if(saved){
+      const {key,iv,data}=saved
+      const bytes=await crypto.subtle.decrypt({name:'AES-GCM',iv},key,data)
+      if(!token)await openPanel(new TextDecoder().decode(bytes))
+    }
+  }catch{message(storageError)}
+}
+const storageError='Nie można zachować sesji. Sprawdź uprawnienia witryny do przechowywania danych.|Cannot persist session. Check site storage permissions.'
+async function forget(){
+  token=''
+  try{await sessionStore('delete')}catch{}
+  location.reload()
 }
 $('login').onsubmit=async e=>{
   e.preventDefault()
@@ -309,8 +353,12 @@ $('login').onsubmit=async e=>{
   const r=await api('login',$('pass').value)
   $('pass').value=''
   if(!r)return
-  token=r.token
   message('')
+  try{await remember(r.token)}catch{message(storageError)}
+  await openPanel(r.token)
+}
+async function openPanel(value){
+  token=value
   $('login').hidden=true
   document.querySelector('main').hidden=$('logout').hidden=false
   page('home')
@@ -318,7 +366,7 @@ $('login').onsubmit=async e=>{
   setInterval(refresh,5000)
   setInterval(protection,1000)
 }
-$('logout').onclick=async()=>{await api('logout');location.reload()}
+$('logout').onclick=async()=>{if(await api('logout'))await forget()}
 $('qnap').onclick=()=>$('ups').value='qnapups'
 $('scan').onclick=async()=>{
   message()
@@ -344,7 +392,7 @@ $('wizard').onsubmit=e=>{
     const key=user.value.toLowerCase()
     if(!user.validity.valid || ['global','pnc_notify'].includes(key))return message('Nieprawidłowa lub zastrzeżona nazwa użytkownika.|Invalid or reserved username.')
     if(seen.has(key))return message('Powtórzona nazwa użytkownika.|Duplicate username.')
-    if(!pwd.validity.valid || (pwd.value && !/^[a-zA-Z0-9_.-]{12,80}$/.test(pwd.value)))return message('Hasło użytkownika NUT nie spełnia podanych wymagań.|The NUT password does not meet the listed requirements.')
+    if(!pwd.validity.valid || (pwd.value && !/^[a-zA-Z0-9_.-]{1,501}$/.test(pwd.value)))return message('Hasło użytkownika NUT nie spełnia podanych wymagań.|The NUT password does not meet the listed requirements.')
     seen.add(key)
     users[user.value]=pwd.value
   }
@@ -352,15 +400,17 @@ $('wizard').onsubmit=e=>{
   if(step>0 && qnap_compat){
     if(seen.has('admin'))return message('Nazwa admin jest już zajęta. Usuń konflikt przed włączeniem zgodności z QNAP.|The admin username is already taken. Resolve the conflict before enabling QNAP compatibility.')
     const password=$('qnapPassword').value
-    if((password||!snapshot?.config.qnap_compat) && !/^[A-Za-z0-9_.-]{6,80}$/.test(password))
-      return message('Podaj hasło QNAP złożone z 6–80 dozwolonych znaków.|Enter a QNAP password of 6–80 allowed characters.')
+    if((password||!snapshot?.config.qnap_compat) && !/^[A-Za-z0-9_.-]{1,501}$/.test(password))
+      return message('Podaj hasło QNAP złożone z 1–501 dozwolonych znaków.|Enter a QNAP password of 1–501 allowed characters.')
     users.admin=password
   }
   if(step<2){step++;showStep();return}
   if(timeFields.some(key=>!$(key).validity.valid)||timeout()<5||timeout()>86400)return message('Ustaw czas od 00:00:05 do 24:00:00. Minuty i sekundy muszą mieścić się w zakresie 0–59.|Set a duration from 00:00:05 to 24:00:00. Minutes and seconds must be between 0 and 59.')
   if(!$('level').validity.valid)return message('Ustaw próg baterii od 1% do 100%.|Set the battery threshold from 1% to 100%.')
-  change('save',{qnap_compat,name:$('ups').value,driver:$('driver').value,listen:$('listen').value,users,mode:$('mode').value,seconds:timeout(),level:+$('level').value})
+  const usb=scan?.devices.length===1 && scan.devices[0].driver===$('driver').value?scan.devices[0]:undefined
+  change('save',{usb,qnap_compat,name:$('ups').value,driver:$('driver').value,listen:$('listen').value,users,mode:$('mode').value,seconds:timeout(),level:+$('level').value})
 }
 for(const action of ['backup','restore','restart'])$(action).onclick=()=>change(action)
 for(const id of ['ob','ol'])if($(id))$(id).onclick=()=>!$('soc').value||!$('soc').validity.valid?message('Ustaw poziom baterii od 0% do 100%.|Set the battery level from 0% to 100%.'):change('simulate',{status:id.toUpperCase(),charge:$('soc').value})
 translate()
+resume()

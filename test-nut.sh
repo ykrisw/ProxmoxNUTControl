@@ -14,8 +14,8 @@ trap cleanup EXIT
 python3 - <<'PY'
 from control import *
 d=Path(os.environ['NUT_CONFPATH'])
-accounts={"test":secrets.token_hex(12), "admin":secrets.token_hex(3)}
-config={**DEFAULT,"name":"qnapups","qnap_compat":True,"users":accounts}
+accounts={"test":secrets.token_hex(12), "admin":secrets.token_hex(3),"tiny":secrets.choice("0123456789"),"longpw":secrets.token_hex(251)[:501]}
+config={**DEFAULT,"name":"qnapups","qnap_compat":True,"users":accounts,"usb":dict(driver=DEFAULT["driver"],manufacturer="Lab",model="Test Device",desc="Lab Test Device")}
 for name,s in render(config,secrets.token_hex(24)).items():
     (d/name).write_text(s.replace(" 3493"," 13493").replace("usbhid-ups","dummy-ups").replace("port = auto","port = test.dev"))
 PY
@@ -43,7 +43,7 @@ def probe(username,password, valid):
             sock.sendall((cmd+"\n").encode())
             expect(prefix)
         query("LIST UPS","BEGIN LIST UPS")
-        expect("UPS qnapups ")
+        expect('UPS qnapups "Lab Test Device"')
         expect("END LIST UPS")
         query("USERNAME "+username,"OK")
         query("PASSWORD "+password,"OK")
@@ -56,7 +56,7 @@ def probe(username,password, valid):
             query("LOGOUT","OK")
 
 users=(Path(os.environ["NUT_CONFPATH"])/"upsd.users").read_text()
-for username in ("test","admin"):
+for username in ("test","admin","tiny","longpw"):
     password=users.split("["+username+"]")[1].split("password = ")[1].splitlines()[0]
     if username=="admin" and len(password)!=6:
         raise RuntimeError("QNAP password length")

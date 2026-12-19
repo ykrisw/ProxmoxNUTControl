@@ -29,7 +29,7 @@ def check(ok):
 
 def validate(c):
     # Older configurations and backups have no compatibility flag.
-    check(isinstance(c, dict) and c.keys() - {"qnap_compat"} == DEFAULT.keys())
+    check(isinstance(c, dict) and c.keys() - {"qnap_compat", "usb"} == DEFAULT.keys())
     compat = c.get("qnap_compat", False)
     check(type(compat) is bool)
     check(isinstance(c["name"], str))
@@ -55,15 +55,47 @@ def validate(c):
     if compat:
         check(c["name"] == "qnapups" and "admin" in c["users"])
     for u, p in c["users"].items():
-        minimum = 6 if compat and u == "admin" else 12
         check(
             isinstance(p, str)
             and re.fullmatch("[a-zA-Z][a-zA-Z0-9_-]{0,30}", u)
             and u.lower() not in ("global", "pnc_notify")
-            and minimum <= len(p) <= 80
+            and 1 <= len(p) <= 501
             and re.fullmatch("[a-zA-Z0-9_.-]+", p)
         )
+    if "usb" in c:
+        usb = c["usb"]
+        check(isinstance(usb, dict) and usb.get("driver") == c["driver"])
+        for key, value in usb.items():
+            check(isinstance(value, str))
+            if key in ("vendorid", "productid"):
+                check(re.fullmatch("[a-fA-F0-9]{4}", value))
+            else:
+                check(
+                    key in ("driver", "manufacturer", "model", "desc")
+                    and value
+                    and value == usb_text(value)
+                )
     return c
+
+
+def usb_text(value):
+    return " ".join(re.sub(r'[^ -~]|["#\\]', " ", value).split())[:180].strip()
+
+
+def usb_options(c):
+    usb = c.get("usb", {})
+    # These two drivers do not accept USB regex selectors.
+    prefix = "default.ups." if c["driver"] in ("bcmxcp_usb", "richcomm_usb") else ""
+    names = {
+        "manufacturer": "default.device.mfr",
+        "model": "default.device.model",
+        "desc": "desc",
+        "vendorid": prefix + "vendorid",
+        "productid": prefix + "productid",
+    }
+    return "".join(
+        f' {option} = "{usb[key]}"\n' for key, option in names.items() if key in usb
+    )
 
 
 def render(c, secret=None):
@@ -73,7 +105,8 @@ def render(c, secret=None):
         listen += f"LISTEN {c['listen']} 3493\n"
     return {
         "nut.conf": "MODE=netserver\n",
-        "ups.conf": f"[{c['name']}]\n driver = {c['driver']}\n port = auto\n",
+        "ups.conf": f"[{c['name']}]\n driver = {c['driver']}\n port = auto\n"
+        + usb_options(c),
         "upsd.conf": listen,
         "upsd.users": "".join(
             f"[{u}]\n password = {p}\n upsmon secondary\n"
@@ -89,7 +122,34 @@ def run(*args, timeout=15):
     ).stdout
 
 
-def scan_devices(raw):
+def usb_labels(device, root):
+    # A running driver may already own the interface. Only use a unique ID pair.
+    if (
+        not {"vendorid", "productid"} <= device.keys()
+        or {"manufacturer", "model"} <= device.keys()
+    ):
+        return
+
+    def attribute(path, key):
+        try:
+            return usb_text((path / key).read_text(errors="replace"))
+        except OSError:
+            return ""
+
+    matches = [
+        path
+        for path in root.glob("*")
+        if attribute(path, "idVendor").lower() == device["vendorid"]
+        and attribute(path, "idProduct").lower() == device["productid"]
+    ]
+    if len(matches) == 1:
+        for key, source in (("manufacturer", "manufacturer"), ("model", "product")):
+            label = attribute(matches[0], source)
+            if label:
+                device.setdefault(key, label)
+
+
+def scan_devices(raw, sysfs=None):
     devices = []
     for block in re.split(r"(?m)^[ \t]*\[[^\n]+\]", raw):
         fields = {}
@@ -98,13 +158,30 @@ def scan_devices(raw):
         ):
             fields.setdefault(key, (quoted or plain).strip())
         if fields.get("driver"):
-            devices.append(
-                dict(
-                    driver=fields["driver"],
-                    manufacturer=fields.get("manufacturer") or fields.get("vendor"),
-                    model=fields.get("model") or fields.get("product"),
-                )
+            device = {"driver": fields["driver"]}
+            for key, alias in (
+                ("manufacturer", "vendor"),
+                ("model", "product"),
+                ("desc", "desc"),
+            ):
+                label = usb_text(fields.get(key) or fields.get(alias, ""))
+                if label:
+                    device[key] = label
+            for key in ("vendorid", "productid"):
+                code = fields.get(key, "").lower().removeprefix("0x")
+                if re.fullmatch("[0-9a-f]{4}", code):
+                    device[key] = code
+            if sysfs is not None:
+                usb_labels(device, sysfs)
+            make, model = device.get("manufacturer", ""), device.get("model", "")
+            desc = (
+                model
+                if model.lower().startswith(make.lower())
+                else usb_text(make + " " + model)
             )
+            if desc:
+                device.setdefault("desc", desc)
+            devices.append(device)
     return devices
 
 
@@ -350,7 +427,8 @@ class Control:
             return self.status()
         if action == "scan":
             devices = scan_devices(
-                'driver = "usbhid-ups"' if self.demo else run("nut-scanner", "-U")
+                'driver = "usbhid-ups"' if self.demo else run("nut-scanner", "-U"),
+                sysfs=None if self.demo else Path("/sys/bus/usb/devices"),
             )
             return {
                 "devices": devices,
@@ -379,6 +457,8 @@ class Control:
                 data["users"] = {
                     u: p or c["users"].get(u) for u, p in data["users"].items()
                 }
+                if "usb" in c and c["driver"] == data.get("driver"):
+                    data.setdefault("usb", c["usb"])
                 self.apply(validate(data))
             elif action == "backup" and self.config.exists():
                 write(self.backup, json.dumps(c))
@@ -449,6 +529,8 @@ class Control:
                 heartbeat = json.loads(state.read_text())
         except (OSError, ValueError):
             pass
+        # Short passwords frequently coincide with a voltage, timestamp or status.
+        masks = [p for p in c["users"].values() if len(p) >= 6]
         return dict(
             config={**c, "users": list(c["users"])},
             configured=self.config.exists(),
@@ -457,11 +539,10 @@ class Control:
             values={
                 k: v
                 for k, v in values.items()
-                if not SENSITIVE.search(k)
-                and redact(str(v), c["users"].values()) != "[…]"
+                if not SENSITIVE.search(k) and redact(str(v), masks) != "[…]"
             },
             read_error=read_error,
-            events=[redact(line, c["users"].values()) for line in events],
+            events=[redact(line, masks) for line in events],
             journal_error=journal_error,
             journal=[redact(line, c["users"].values()) for line in journal],
             services=services,

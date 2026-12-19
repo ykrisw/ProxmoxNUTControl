@@ -116,7 +116,7 @@ class Sandbox(unittest.TestCase):
         self.assertIn("[ups]", (self.root / "ups.conf").read_text())
 
     def test_invalid_restore(self):
-        write(self.ctl.backup, json.dumps({**self.cfg, "users": {"a": "bad"}}))
+        write(self.ctl.backup, json.dumps({**self.cfg, "users": {"a": "bad#"}}))
         with self.assertRaises(ValueError):
             self.ctl.request("restore", {})
         self.assertEqual(self.ctl.read(), self.cfg)
@@ -184,7 +184,6 @@ class Sandbox(unittest.TestCase):
 class Panel(unittest.TestCase):
     def setUp(self):
         self.client = app.app.test_client()
-        app.sessions.clear()
         app.attempts.clear()
 
     def test_headers(self):
@@ -210,8 +209,7 @@ class Panel(unittest.TestCase):
             self.client.post("/api/login", json="X" * 17000).status_code, 413
         )
 
-    def test_expired(self):
-        app.sessions["old"] = time.monotonic() - 1
+    def test_invalid_session(self):
         self.assertEqual(
             self.client.post(
                 "/api/restart", json={}, headers={"X-Session": "old"}

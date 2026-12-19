@@ -25,6 +25,35 @@ platform(){
   done
   /usr/bin/python3 -I -c 'import ast,pathlib; [ast.parse(pathlib.Path(f).read_text()) for f in ("app.py","control.py")]'
 }
+resume_check(){
+  local path line account ports
+  [[ -O $state && ! -L $state && ! -e $state/config.json && ! -e $state/pending.json ]] || fail 'Existing installation or pending recovery'
+  for path in "$base" "$state/installing" "$state/managed-nut" /etc/pnc "$admin" /etc/nut "$rule"; do
+    [[ ! -L $path ]] || fail "Unexpected symlink: $path"
+  done
+  if [[ ! -f $state/installing ]]; then
+    # Preview 1 before the progress marker, interrupted at TLS/password setup.
+    [[ -f $state/owned && -f $state/managed-nut && $(<"$state/managed-nut") == 'nut-server nut-client' &&
+       -f $base/app.py && -f $rule && ! -e $admin ]] || fail 'Existing installation'
+  fi
+  ports=$(ss -Hlnt 'sport = :3493') || fail 'Cannot check ports'
+  [[ ! -e /usr/local/etc/nut && -z $ports ]] || fail 'NUT conflict'
+  if pgrep -x 'upsd|upsmon' >/dev/null; then fail 'NUT running'; fi
+  for path in /etc/nut/{ups.conf,upsd.users,nut.conf,upsd.conf,upsmon.conf}; do
+    [[ ! -L $path ]] || fail "Unexpected symlink: $path"
+    [[ -e $path ]] || continue
+    while IFS= read -r line || [[ -n $line ]]; do
+      [[ $line =~ ^[[:space:]]*(#|$) ]] && continue
+      if [[ $line =~ ^[[:space:]]*(\[|MONITOR|LISTEN|MODE[[:space:]]*=) && ! $line =~ ^[[:space:]]*MODE=none[[:space:]]*$ ]]; then
+        fail "Existing NUT configuration: $path"
+      fi
+    done < "$path"
+  done
+  if account=$(getent passwd pnc); then
+    [[ $account == pnc:*:/usr/sbin/nologin && ( -f $state/creating-user || -f $state/owned ) ]] || fail 'Account conflict'
+  fi
+  echo 'Resuming interrupted installation'
+}
 conflict(){
   local package ports unit
   [[ ! -e /etc/nut && ! -L /etc/nut && ! -e /usr/local/etc/nut ]] || return 0
@@ -131,31 +160,55 @@ purge_nut(){
 case ${1:-} in
  check|install)
   platform
-  if conflict; then fail 'NUT, service or port conflict. No migration or overwrite.'; fi
-  for path in "$units/$network" "$units/$driver" "$base" "$state" /etc/pnc "$rule" "$units"/pnc-{web,guard,recover,repair}.service; do
-    [[ ! -e $path && ! -L $path ]] || fail "Conflict: $path"
-  done
-  if getent passwd pnc >/dev/null || getent group pnc >/dev/null; then fail 'Account conflict'; fi
+  if [[ -f $state/installing || -f $state/owned ]]; then
+    resume_check
+  else
+    if conflict; then fail 'NUT, service or port conflict. No migration or overwrite.'; fi
+    for path in "$units/$network" "$units/$driver" "$base" "$state" /var/lib/pnc-sessions /etc/pnc "$rule" "$units"/pnc-{web,guard,recover,repair}.service; do
+      [[ ! -e $path && ! -L $path ]] || fail "Conflict: $path"
+    done
+    if getent passwd pnc >/dev/null || getent group pnc >/dev/null; then fail 'Account conflict'; fi
+  fi
   if [[ $1 == check ]]; then echo 'No conflict detected'; exit 0; fi
   [[ ${2:-} == --clean-host ]] || fail 'Confirm with --clean-host'
   [[ $# -ge 5 ]] || fail 'Usage: install --clean-host HOST_IP HTTPS_PORT ADMIN_CIDR'
-  /usr/bin/python3 -I lan.py check "${@:3}"
+  if [[ -f /etc/pnc/lan.env && -s $admin ]]; then
+    /usr/bin/python3 -I lan.py resume "${@:3}"
+  else
+    /usr/bin/python3 -I lan.py check "${@:3}"
+  fi
   apt-get update
+  if [[ ! -d $state ]]; then
+    staging=$(mktemp -d "$state.tmp.XXXXXX")
+    touch "$staging/installing"
+    mv -T "$staging" "$state"
+  else
+    touch "$state/installing"
+  fi
   apt-get --no-remove install -y nut-server nut-client python3-flask gunicorn sudo openssl
   command -v upsdrvsvcctl >/dev/null || fail 'NUT 2.8 required'
   systemctl mask --now nut-monitor.service
   systemctl enable nut.target nut-driver.target nut-driver-enumerator.service nut-server.service
-  useradd --system --user-group --no-create-home --shell /usr/sbin/nologin pnc
-  install -d -m700 "$state"
+  if ! getent passwd pnc >/dev/null; then
+    touch "$state/creating-user"
+    useradd --system --user-group --no-create-home --shell /usr/sbin/nologin pnc
+  fi
   install -d -m750 -g pnc /etc/pnc
   deploy
   touch "$state/owned"
   echo 'nut-server nut-client' > "$state/managed-nut"
-  /usr/bin/python3 -I "$base/lan.py" configure "${@:3}"
-  password
+  if [[ ! -s $admin ]]; then
+    /usr/bin/python3 -I "$base/lan.py" configure "${@:3}"
+    password
+  else
+    [[ -s /etc/pnc/lan.env ]] || fail "Incomplete HTTPS configuration"
+    chown root:pnc "$admin"
+    chmod 640 "$admin"
+  fi
   systemctl enable --now pnc-guard pnc-web
   ready
   /usr/bin/python3 -I "$base/lan.py" fingerprint
+  rm -f "$state/installing" "$state/creating-user"
   ;;
  update|password|uninstall|lan|fingerprint)
   [[ -f $state/owned && ! -L $base && -d $base ]] || fail 'Installation not owned by PNC'
@@ -175,7 +228,7 @@ case ${1:-} in
         systemctl restart pnc-web
         fail 'HTTPS change failed. Previous identity restored.'
       fi ;;
-    password) password; systemctl enable --now pnc-guard pnc-web; systemctl restart pnc-web; ready ;;
+    password) password; systemctl enable --now pnc-guard pnc-web; systemctl restart pnc-web; ready; rm -f "$state/installing" "$state/creating-user" ;;
     update)
       platform
       if [[ ! -e /etc/pnc/lan.env ]]; then
@@ -208,6 +261,7 @@ case ${1:-} in
       systemctl stop pnc-web
       /usr/bin/python3 -I control.py preflight || { systemctl start pnc-web; fail 'Confirm mains power and UPS connectivity before uninstall'; }
       systemctl disable --now pnc-web pnc-guard
+      systemctl clean --what=state pnc-web
       systemctl stop pnc-repair.service pnc-recover.service
       if [[ ${3:-} == --purge-nut ]]; then purge_nut; fi
       if [[ -f $units/pnc-recover.service ]]; then systemctl disable pnc-recover; fi

@@ -26,16 +26,22 @@ class QnapCompatibility(unittest.TestCase):
             ["[admin]", f" password = {self.password}", " upsmon secondary"],
         )
 
-    def test_narrow_exception(self):
+    def test_lengths(self):
+        for size in (1, 5, 6, 11, 12, 80, 81, 501):
+            validate({**self.config, "users": {"admin": "a" * size, "nas": "b" * size}})
+        for invalid in ("", "x" * 502, "x y", "x#", "x\n", "x="):
+            with self.assertRaises(ValueError):
+                validate({**DEFAULT, "users": {"nas": invalid}})
+
+    def test_profile_constraints(self):
         for changes in [
             {"name": "other"},
-            {"qnap_compat": False},
             {"qnap_compat": 1},
             {"qnap_compat": "true"},
             {"users": {}},
-            {"users": {"admin": self.password[:-1]}},
+            {"users": {"admin": ""}},
             {"users": {"admin": self.password + "\n actions = FSD"}},
-            {"users": {"admin": self.password, "nas": self.password}},
+            {"users": {"admin": self.password, "nas": "a" * 502}},
             {"users": {"admin": self.password, "Admin": secrets.token_hex(8)}},
         ]:
             with self.assertRaises(ValueError):
@@ -49,8 +55,7 @@ class QnapCompatibility(unittest.TestCase):
         }
         self.control.request("save", legacy)
         self.assertEqual(self.control.read(), legacy)
-        with self.assertRaises(ValueError):
-            validate({**legacy, "users": {"admin": self.password}})
+        validate({**legacy, "users": {"admin": self.password}})
         with self.assertRaises(ValueError):
             self.control.request("save", {**self.config, "users": {"admin": ""}})
 

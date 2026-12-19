@@ -16,7 +16,7 @@ python3 -m venv .venv
 ```
 
 Otwórz na tej samej maszynie `http://127.0.0.1:8099` lub użyj tunelu SSH.
-Hasło administratora ma 12–256 znaków. Brak domyślnego hasła. Po zmianie hasła w demo uruchom panel ponownie, aby unieważnić sesje. Pliki
+Hasło administratora ma 12–256 znaków. Brak domyślnego hasła. Zmiana hasła unieważnia wszystkie sesje. Pliki
 symulacji trafiają do .demo. Uruchom tylko jedną kopię. Używaj adresu 127.0.0.1 lub localhost. Panel sprawdza Host i Origin. Ctrl+C kończy demo.
 
 W kreatorze wykryj symulowany sterownik, wybierz QNAP, zostaw lokalny adres,
@@ -48,7 +48,7 @@ NUT, procesu upsd, zajętego portu albo kolizji plików aplikacji. Nie ma migrac
 Instalator pobiera pakiety Debiana, zakłada konto pnc, ograniczoną regułę
 sudo, instaluje aplikację w /opt/pnc i pyta o hasło. Maskuje nut-monitor,
 aby upsmon nie realizował równoległej polityki wyłączania. Przy przerwanej
-instalacji sprawdź stan pakietów i usług przed kolejną próbą.
+instalacji uruchom ponownie `./manage.sh check`, a następnie to samo polecenie instalacji. Instalator rozpoznaje znacznik rozpoczętej instalacji, a w starszej wersji także przerwę przed ustawieniem hasła po wdrożeniu plików PNC. Nie przejmuje działającej konfiguracji NUT. Jeśli dpkg zgłasza błąd, najpierw sprawdź stan pakietów. Do działającej instalacji używaj `update`.
 
 ## Firefox w LAN
 
@@ -71,7 +71,7 @@ Do polecenia instalacji lub zmiany LAN można dopisać `--tls` i dwie bezwzględ
 
 Wymagane są łańcuch PEM z certyfikatem serwera na początku, wpis IP w SAN dla adresu panelu i pasujący klucz PEM bez hasła. Pliki są kopiowane. Po odnowieniu powtórz polecenie. Zmiana IP nie zastąpi własnego certyfikatu samopodpisanym bez wyraźnego polecenia. Skrypt sprawdza parę, przeznaczenie, ważność i adres IP. Zaufanie do wystawcy sprawdza Firefox. Dla zaufanego certyfikatu nie akceptuj wyjątku w razie ostrzeżenia.
 
-Aktualizacja zachowuje istniejący certyfikat, także wydany przez poprzedni lokalny CA. Pierwsza aktualizacja z wersji HTTP wymaga trzech parametrów LAN po `update`. Po niej zapisz konfigurację UPS na zasilaniu sieciowym, aby utworzyć konto powiadomień FSD. Panel utrzymuje jedną sesję przez 30 minut. Po sześciu nieudanych próbach w ciągu minuty kolejne logowania są blokowane.
+Aktualizacja zachowuje istniejący certyfikat, także wydany przez poprzedni lokalny CA. Pierwsza aktualizacja z wersji HTTP wymaga trzech parametrów LAN po `update`. Po niej zapisz konfigurację UPS na zasilaniu sieciowym, aby utworzyć konto powiadomień FSD. W zwykłym profilu Firefox na tym samym adresie i porcie sesja nie ma terminu ważności. Po zamknięciu przeglądarki lub restarcie komputera pozostajesz zalogowany. Używaj wyłącznie zaufanego profilu. „Wyloguj” unieważnia bieżącą sesję na serwerze, a `./manage.sh password` wszystkie sesje. Po usunięciu danych witryny lub zamknięciu okna prywatnego trzeba zalogować się ponownie. Po sześciu nieudanych próbach w ciągu minuty kolejne logowania są blokowane.
 
 ## Odczyty i konfiguracja czasu w panelu
 
@@ -79,7 +79,7 @@ Aktualizacja zachowuje istniejący certyfikat, także wydany przez poprzedni lok
 - Panel używa formatu HH:MM:SS. Przykładowo odczyt `battery.runtime` równy 1892 s to `00:31:32`. To prognoza UPS, niezależna od odliczania ochrony.
 - W ostatnim kroku kreatora ustaw godziny, minuty i sekundy w zakresie 00:00:05–24:00:00. Minuty i sekundy mogą wynosić 0–59. Aplikacja zapisuje czas w sekundach, więc dotychczasowe ustawienia zachowują znaczenie.
 - Przegląd pokazuje stan ochrony oraz zapisaną regułę. Przy regułach łączonych licznik wskazuje czas do progu czasowego. O wyłączeniu decydują również poziom baterii i warunki awaryjne. Przy samej regule procentowej panel nie przewiduje czasu osiągnięcia progu.
-- Skan USB pokazuje dostępne dane producenta, modelu i sterownika. Lista ostatnich zdarzeń zawiera przetłumaczone wpisy aplikacji. Dzienniki NUT i systemd pozostają w Diagnostyce w języku źródłowym. Wpisy rozpoznane jako poufne są maskowane. Identyfikatory i parametry NUT pozostają bez tłumaczenia.
+- Po wykryciu jednego UPS i zatwierdzeniu ustawień kreator zapisuje dostępne dane w ups.conf. Opis `desc`, producent i model pochodzą z wykrywania USB. `default.device.mfr` i `default.device.model` uzupełniają dane sterownika. Sterowniki z obsługą filtrów USB otrzymują `vendorid` i `productid`. Dla bcmxcp_usb i richcomm_usb identyfikatory trafiają do `default.ups.vendorid` i `default.ups.productid`. Przegląd wyświetla producenta i model z NUT lub z zapisu. Lista ostatnich zdarzeń zawiera przetłumaczone wpisy aplikacji. Dzienniki NUT i systemd pozostają w Diagnostyce w języku źródłowym. Wpisy rozpoznane jako poufne są maskowane. Identyfikatory i parametry NUT pozostają bez tłumaczenia.
 
 ## Konfiguracja NUT
 
@@ -93,8 +93,8 @@ Aktualizacja zachowuje istniejący certyfikat, także wydany przez poprzedni lok
 
 W kroku „Sieć i użytkownicy” włącz **Zgodność z QNAP QuTS hero** tylko dla urządzenia wymagającego tego profilu. Tryb jest domyślnie wyłączony. Ustawia identyfikator `qnapups` i wydziela konto NUT `admin` z rolą `upsmon secondary`. Nazwa konta nie daje praw administracyjnych. Konto nie ma uprawnień PRIMARY, FSD, SET ani INSTCMD i nie służy do logowania do panelu.
 
-- Podaj hasło wymagane przez konkretny NAS. Aplikacja nie zawiera domyślnego hasła QNAP. Tylko to konto w tym trybie dopuszcza 6–80 znaków (litery ASCII, cyfry, kropka, myślnik i podkreślenie). Pozostałe konta NUT wymagają minimum 12 znaków.
-- Przy kolejnej edycji puste pole zachowuje zapisane hasło QNAP. Wyłączenie trybu i zapis usuwa konto zgodności, pozostawiając identyfikator UPS. Sam wybór nazwy `qnapups` nie włącza wyjątku. Zwykłe konto o nazwie `admin` nie zostanie automatycznie przejęte.
+- Podaj hasło wymagane przez konkretny NAS. Aplikacja nie zawiera domyślnego hasła QNAP. Każde konto klienta NUT obsługuje 1–501 znaków (litery ASCII, cyfry, kropka, myślnik i podkreślenie). Limit odpowiada buforowi polecenia PASSWORD w upsmon 2.8.1.
+- Przy kolejnej edycji puste pole zachowuje zapisane hasło QNAP. Wyłączenie trybu i zapis usuwa konto zgodności, pozostawiając identyfikator UPS. Sam wybór nazwy `qnapups` nie włącza profilu. Zwykłe konto o nazwie `admin` nie zostanie automatycznie przejęte.
 - Krótkie hasło jest słabsze. Ogranicz dostęp do TCP 3493 zaporą do adresów wymaganych klientów. HTTPS panelu nie szyfruje połączenia NUT. Nie używaj hasła administratora panelu ani NAS.
 - Sprawdź logowanie poleceniem `python3 verify_qnap.py IP_NAS` według [instrukcji laboratoryjnej](LAB-PVE9.md).
 

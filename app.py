@@ -1,3 +1,4 @@
+import hmac
 import ipaddress, threading, json, os, secrets, subprocess, sys, time
 from collections import deque
 from pathlib import Path
@@ -31,7 +32,14 @@ def enforce_lan():
 
 password = Path("/etc/pnc/admin") if live else Path(".demo/admin")
 attempts = deque()
-sessions = {}
+
+
+def session_path(token, credential):
+    root = Path("/var/lib/pnc-sessions") if live else password.parent / "sessions"
+    root.mkdir(mode=0o700, exist_ok=True)
+    return root / hmac.digest(credential.encode(), token.encode(), "sha256").hex()
+
+
 auth_lock = threading.Lock()
 
 
@@ -62,6 +70,8 @@ def api(action):
         abort(403)
     if not request.is_json:
         abort(415)
+    if action == "save":
+        request.max_content_length = 24576
     try:
         data = request.get_json()
     except RecursionError:
@@ -74,22 +84,25 @@ def api(action):
             if len(attempts) >= 6:
                 abort(429)
             attempts.append(now)
+            credential = password.read_text().strip() if isinstance(data, str) else ""
             if (
                 not isinstance(data, str)
                 or len(data) > 256
-                or not check_password_hash(password.read_text().strip(), data)
+                or not check_password_hash(credential, data)
             ):
                 abort(401)
             attempts.pop()
             token = secrets.token_urlsafe(32)
-            sessions.clear()
-            sessions[token] = now + 1800
+            session_path(token, credential).touch(mode=0o600, exist_ok=False)
             return dict(token=token)
         token = request.headers.get("X-Session")
-        if now >= sessions.get(token, 0):
+        if not token or len(token) != 43:
+            abort(401)
+        session = session_path(token, password.read_text().strip())
+        if not session.is_file():
             abort(401)
         if action == "logout":
-            sessions.clear()
+            session.unlink()
             return {}
     try:
         if not live:

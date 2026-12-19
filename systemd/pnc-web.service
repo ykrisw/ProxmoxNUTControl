@@ -5,6 +5,8 @@ After=network-online.target
 
 [Service]
 User=pnc
+StateDirectory=pnc-sessions
+StateDirectoryMode=0700
 Group=pnc
 WorkingDirectory=/opt/pnc
 Environment=PNC_HOST=yes

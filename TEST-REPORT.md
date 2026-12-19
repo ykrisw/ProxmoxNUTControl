@@ -1,3 +1,11 @@
+# Preview 1 względem f9ed225
+
+- Rozpakowane archiwum robocze przeszło 71/71 testów unittest bez pominięć. Sprawdzono granice haseł, konfiguracje USB i ich walidację, odczyt brakujących etykiet z testowego sysfs, rollback, HTTPS, polityki ochrony oraz sesje po upływie czasu, wylogowaniu i zmianie hasła.
+- Izolowana kopia instalatora z atrapami usług i pakietów przeszła próby przerwania na etapie APT, ustawiania hasła i kontroli gotowości. Sprawdzono starszy układ plików bez hasła, odmowę przejęcia obcej konfiguracji, aktualizację, deinstalację i ponowną instalację.
+- NUT 2.8.1 na loopback z dummy-ups, upsd, upsc i klientem TCP. Przeszły LIST UPS z opisem, LOGIN secondary z hasłami 1, 6, 24 i 501 znaków oraz odczyt. Błędne hasła i próby PRIMARY, FSD, SET zostały odrzucone. Serwer odmówił admin wykonania INSTCMD. Osobny test FSD używał wyłącznie symulacji.
+- Firefox ESR 153.5.1, Gunicorn 23 i HTTPS z weryfikacją TLS, profil testowy, headless z wyłączoną izolacją procesu treści. Przeszły PL/EN, szerokość 390 px, dane producenta i modelu, HH:MM:SS, reguły, skan, historia, błędy, rollback i QNAP z dodatkowym jednoznakowym hasłem innego konta. Po zamknięciu Firefox i wymianie procesu roboczego Gunicorn sesja powróciła. Po wylogowaniu i ponownym otwarciu profilu sesji już nie było.
+- Przeszły ShellCheck, node --check oraz git diff --check. Nie restartowano komputera i nie wykonywano operacji na PVE ani fizycznym UPS. Wcześniejsze wyniki użytkownika opisuje LAB-PVE9.md. Rzeczywiste wyłączenia nadal wymagają testów laboratoryjnych.
+
 # QNAP Compatibility względem 792639e
 
 - Python unittest 65/65. Sprawdzono zakres wyjątku, konfigurację bez nowego pola, zapis, ukrycie hasła, wyłączenie trybu i odtworzenie kopii.

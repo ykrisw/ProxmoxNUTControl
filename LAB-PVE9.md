@@ -8,6 +8,12 @@
 6. Na testowych VM i LXC skonfiguruj czyste zamykanie i zmierz czasy. Z odpowiednią rezerwą baterii ustaw długi limit. Zatrzymaj wyłącznie pnc-web, wywołaj krótki OB i przywróć OL przed progiem. Sprawdź stan w /run/pnc-guard/state i /var/lib/pnc/events. Po restarcie pnc-web powtórz próbę do progu tylko przy gotowości do wyłączenia całego węzła. Zweryfikuj w poprzednim rozruchu `journalctl -b -1 -u pve-guests -u pnc-guard` i logi gości. Potwierdź brak wymuszonych zatrzymań.
 7. Na OL sprawdź aktualizację. Na końcu użyj `./manage.sh uninstall --disable-protection --purge-nut`. Sprawdź nasłuch, pakiety, maski, stan usług PVE i ponownie wykonaj czystą instalację. Zwykła deinstalacja zachowuje NUT z maską nut-monitor.
 
+## Regresja po aktualizacji
+
+W laboratorium użytkownika na PVE 9.3.1 działały instalacja i aktualizacja, odczyty Eaton Ellipse PRO 1600 (0463:ffff), komunikacja macOS oraz logowanie secondary TrueNAS SCALE. QuTS hero zachowywał ustawienia i odpytywał qnapups w tle bez stałego LOGIN. UPS nie udostępniał ups.test.result. Panel nie uzupełnia tego parametru. Automatyczne wyłączenie urządzeń pozostaje niezweryfikowane.
+
+Po aktualizacji ponów skan i zapisz ustawienia przy OL. Porównaj ups.conf, dashboard i upsc. Sprawdź powrót do panelu po restarcie Firefox i komputera, wylogowanie oraz unieważnienie drugiej sesji po zmianie hasła.
+
 ## QuTS hero — weryfikacja na urządzeniu
 
 Użytkownik potwierdził na działającym serwerze profil qnapups z kontem admin w roli secondary i hasłem długości 6 znaków. Nie znamy wartości hasła. Integrację tej wersji z konkretnym urządzeniem QuTS hero trzeba potwierdzić osobno. Do odczytu zmiennych upsd nie wymaga LOGIN. W testowanym profilu zarejestrowanie klienta przez LOGIN wymagało poprawnego użytkownika i hasła. Nie oznacza to, że każda wersja QuTS hero używa LOGIN.

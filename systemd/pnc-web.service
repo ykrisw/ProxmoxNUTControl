@@ -1,0 +1,17 @@
+[Unit]
+Description=ProxmoxNUTControl web
+After=network.target
+
+[Service]
+User=pnc
+Group=pnc
+WorkingDirectory=/opt/pnc
+Environment=PNC_HOST=yes
+ExecStart=/usr/bin/gunicorn --workers 1 --timeout 320 --bind 127.0.0.1:8099 app:app
+Restart=on-failure
+PrivateTmp=true
+ProtectHome=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,32 @@
+# Preview 1 — raport walidacji
+
+Środowisko izolowane Debian 13, Python 3.12.14. Bez połączenia z produkcyjnym
+Proxmoxem. Nie wykonano rzeczywistego polecenia wyłączenia.
+
+| Sprawdzenie | Wynik | Zakres |
+|---|---|---|
+| Instalacja dwukrotna i pip check | OK | Flask 3.1.3, Gunicorn 27.0.1, brak konfliktów |
+| unittest | 12/12 OK | 5 polityk i wartości graniczne, brak danych, OL, parser USB, walidacja, LAN, dwie ścieżki poleceń PVE z atrapami, API, kopia i odtworzenie, rollback, niezależna ochrona |
+| Osobny proces ochrony | OK | Bez WWW, OB → OL kasuje odliczanie, kolejne OB prowadzi do jednego SIM POWER OFF |
+| test-nut.sh | OK | Rzeczywiste dummy-ups, upsd, upsc 2.8.1 z pakietów Debiana, 127.0.0.1:13493, qnapups, OB, 42% |
+| HTTP po restarcie | OK | Strona główna 200, status bez tokena 401 |
+| Firefox ESR 153.5.1 i Chromium 156 | Scenariusz przeszedł w obu | Puppeteer, 390 × 844, logowanie, zmiana języka i motywu, kreator USB, QNAP, zapis, OB, OL, brak poziomego przepełnienia na pulpicie, wylogowanie |
+| Kontrola statyczna | OK z ograniczeniem | bash -n dla trzech skryptów, node --check, systemd-analyze --user verify z podmienioną ścieżką do rozpakowanego Gunicorna |
+| Próba manage.sh check poza PVE | Oczekiwana odmowa | Brak roota i PVE, bez instalacji |
+
+Playwright CDN zwrócił 403. Użyto Firefoksa z repozytorium Debiana.
+Domyślna izolacja Firefoksa napotkała ograniczenia /proc/self/uid_map.
+W lokalnym teście headless wyłączono sandbox treści Firefoksa i sandbox
+Chromium. Firefox zgłaszał także kończenie procesów potomnych sygnałem 11.
+Asercje przeszły, stabilności przeglądarki w zwykłym środowisku nie potwierdzono.
+Systemowy tryb weryfikacji jednostek był zablokowany przez /run tylko do odczytu.
+
+## Do sprawdzenia na osobnym stanowisku przed wdrożeniem
+
+1. Instalacja, konflikt z istniejącym NUT, sudo, rozruch po restarcie, aktualizacja i usuwanie na czystym PVE 9. Sprawdzić dostępność portów i uprawnienia plików.
+2. Fizyczny USB, uprawnienia udev, wybór sterownika, odłączenie i ponowne podłączenie kabla. Próba zapisu z błędnym sterownikiem i rzeczywisty rollback.
+3. Firewall i klienci Windows, macOS, Linux, TrueNAS i QNAP z ich właściwymi kontami. Test protokołu obejmował klienta Linuksa na loopback, bez logowania secondary.
+4. Kontrolowana próba na nieprodukcyjnych VM i LXC. Zmierzyć czas zamykania, zachowanie przy niedostępnym agencie gościa i powrocie OL, potwierdzić bezpieczne zatrzymanie w dzienniku PVE.
+5. Sprawdzić działanie po zatrzymaniu pnc-web i przy utracie danych. Ocenić ryzyko braku ochrony przy długotrwałej awarii komunikacji z UPS.
+
+Wyniki dotyczą Preview 1. Nie potwierdzają gotowości produkcyjnej.

@@ -1,0 +1,17 @@
+[Unit]
+Description=ProxmoxNUTControl power protection
+After=nut-server.service pve-guests.service
+
+[Service]
+ExecStart=/usr/bin/python3 -I /opt/pnc/control.py guard
+Restart=always
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/pnc
+ProtectHome=true
+PrivateTmp=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

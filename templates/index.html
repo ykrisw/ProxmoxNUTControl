@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="pl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ProxmoxNUTControl · Preview 1</title>
+<link rel="stylesheet" href="/static/style.css"><script defer src="/static/app.js"></script></head>
+<body>
+<header><strong><b>ϟ</b> Proxmox<span>NUT</span>Control</strong><small>PREVIEW 1</small>
+{% if demo %}<small class="demo" data-t="Symulacja|Simulation"></small>{% endif %}
+<div class="space"></div><button id="lang">EN</button><button id="theme" aria-label="Theme">◐</button><button hidden id="logout" data-t="Wyloguj|Sign out"></button></header>
+<p id="error" hidden role="alert"></p>
+<form id="login" class="card"><small>ADMIN</small><h1 data-t="Zaloguj się|Sign in"></h1>
+<label><span data-t="Hasło administratora|Administrator password"></span><input id="pass" type="password" required autocomplete="current-password"></label>
+<button class="primary" data-t="Zaloguj →|Sign in →"></button></form>
+<main hidden>
+<nav><button data-page="home" data-t="Przegląd|Overview"></button><button data-page="settings" data-t="Kreator konfiguracji|Setup wizard"></button><button data-page="tools" data-t="Diagnostyka|Diagnostics"></button></nav>
+<section id="home">
+<div class="row"><h1 data-t="Zasilanie|Power overview"></h1><small id="updated"></small></div>
+<div class="card flow"><div><small id="name"></small><h2 id="status"></h2><div id="guard"></div></div>
+<div class="battery"><div id="fill"></div><strong id="charge"></strong></div></div>
+<div class="grid">
+{% for id,title in [('input.voltage','Napięcie|Input voltage'),('ups.load','Obciążenie|Load'),('battery.runtime','Pozostały czas|Runtime')] %}
+<article class="card"><span data-t="{{title}}"></span><h2 id="{{id}}"></h2></article>{% endfor %}
+</div>
+{% if demo %}<div class="card row"><strong data-t="Symulator UPS|UPS simulator"></strong><label>% <input id="soc" type="number" min="0" max="100" value="70"></label><button id="ob" data-t="Zanik zasilania|Power loss"></button><button id="ol" data-t="Powrót zasilania|Restore mains"></button></div>{% endif %}
+<h3 data-t="Ostatnie zdarzenia|Recent events"></h3><pre id="recent"></pre>
+</section>
+<section id="settings" hidden><h1 data-t="Konfiguracja UPS|UPS configuration"></h1>
+<form id="wizard" class="card">
+<fieldset><legend>01 / 03 · USB</legend>
+<button type="button" id="scan" data-t="Wykryj UPS|Detect UPS"></button><output id="found"></output>
+<label><span data-t="Sterownik|Driver"></span><select id="driver">{% for driver in drivers %}<option>{{driver}}</option>{% endfor %}</select></label>
+<label><span data-t="Identyfikator UPS|UPS identifier"></span><input id="ups" required pattern="[a-zA-Z][a-zA-Z0-9_\-]{0,30}"></label>
+<button type="button" id="qnap">QNAP · qnapups</button>
+</fieldset>
+<fieldset hidden><legend data-t="02 / 03 · Sieć i użytkownicy|02 / 03 · Network and users"></legend>
+<label><span data-t="Adres IPv4 hosta · TCP 3493|Host IPv4 address · TCP 3493"></span><input id="listen" required></label>
+<p data-t="127.0.0.1 tylko lokalnie. Przed włączeniem LAN ogranicz dostęp zaporą. Odczyt NUT nie wymaga hasła.|127.0.0.1 is local only. Restrict LAN access by firewall first. NUT reads require no password."></p>
+<div id="accounts"></div><button id="add" type="button" data-t="+ Dodaj użytkownika secondary|+ Add secondary user"></button>
+<p data-t="Nazwa zaczyna się literą. Hasło 12–80 znaków A–Z, a–z, 0–9, kropka, myślnik lub _. Puste zachowuje istniejące hasło.|Start username with a letter. Password 12–80 characters A–Z, a–z, 0–9, dot, dash or _. Blank keeps existing password."></p></fieldset>
+<fieldset hidden><legend data-t="03 / 03 · Ochrona hosta|03 / 03 · Host protection"></legend>
+<label><span data-t="Wyłącz na baterii|Power off on battery"></span><select id="mode">
+{% for value,label in [('off','Nigdy|Never'),('time','Po czasie|After timeout'),('charge','Próg baterii|Battery threshold'),('any','Dowolny warunek|Either condition'),('both','Oba warunki|Both conditions')] %}<option value="{{value}}" data-t="{{label}}"></option>{% endfor %}</select></label>
+<div class="row"><label><span data-t="Czas (s)|Timeout (s)"></span><input id="seconds" type="number" min="5" max="86400" required></label><label><span data-t="Bateria (%)|Battery (%)"></span><input id="level" type="number" min="1" max="100" required></label></div>
+<p data-t="Zostaw zapas na zamknięcie gości. Powrót sieci anuluje odliczanie tylko przed rozpoczęciem wyłączania.|Allow time to stop guests. Mains recovery cancels the countdown only before shutdown begins."></p>
+<pre id="summary"></pre></fieldset>
+<footer><button type="button" id="back" data-t="Wstecz|Back"></button><button id="next" class="primary"></button></footer></form></section>
+<section id="tools" hidden><h1 data-t="Diagnostyka|Diagnostics"></h1>
+<div class="row"><button id="restart" data-t="Uruchom NUT ponownie|Restart NUT"></button><button id="backup" data-t="Utwórz kopię lokalną|Create local backup"></button><button id="restore" data-t="Przywróć kopię|Restore backup"></button></div>
+<pre id="details"></pre><h3 data-t="Dziennik|Logs"></h3><pre id="logs"></pre></section>
+</main></body></html>

@@ -61,6 +61,10 @@ Po aktualizacji sprawdź zachowanie starego SNMP v2c i przypisań. Z ochroną wy
 
 **Symulowane zasilacze.** Na tym hoście potwierdzono równoczesne działanie zdalnego NUT, SNMP v2c, SNMP v3 SHA256 + AES i apcupsd (NIS), w tym odczyty parametrów apcupsd. Test `integration_multi.py` na PVE zakończył się PASS dla sześciu sterowników i ośmiu klientów. Obejmował symulowany port RS-232, izolację aliasów QNAP i DSM, izolację FSD i utratę łączności. Wynik nie potwierdza fizycznego interfejsu szeregowego ani kart SNMP.
 
-## RC 1 · kolejna próba laboratoryjna
+## RC 1 · stan dokumentacji
+
+Użytkownik zgłosił zakończenie testów laboratoryjnych. W przekazanych materiałach nie ma listy wyników dla poszczególnych prób na PVE. Udokumentowane wyniki automatyczne RC 1 to 108/108 testów Python, pięć scenariuszy Firefox oraz obie integracje NUT. Nie przypisujemy tej wersji wyników fizycznych z wcześniejszych etapów.
+
+### Procedura kontrolna dla RC 1 i 1.0.1
 
 Na wydzielonym PVE zachowaj kopię, zapisz fingerprint, nazwy i przypisania Preview 4. Wykonaj update według README. Porównaj fingerprint i odczyty wszystkich sześciu źródeł po restarcie usług. Sprawdź lokalnie odczyty przez upsc, reakcję klientów na brak danych źródła i powrót OL przed progiem. Testy FSD prowadź tylko przy izolacji klientów laboratoryjnych. Nie twórz /etc/killpower w celu testowania. Do testu purge użyj węzła przeznaczonego do ponownej instalacji.

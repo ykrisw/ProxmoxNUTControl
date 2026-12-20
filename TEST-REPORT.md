@@ -1,3 +1,38 @@
+# ProxmoxNUTControl 1.0.1 · FINAL
+
+**v1.0.1** · Krzysztof Wojciechowski · [MIT](LICENSE)
+
+Baza `ec431b6e9567b965ea78299f883f553329be59c4`. Wersja przygotowana lokalnie do zatwierdzenia. W aplikacji zmieniono wyłącznie tytuł karty, podpis autora i jego układ w nagłówku. Oznaczenia wcześniejszych wersji w historii testów określają pochodzenie wyników.
+
+## Regresja 1.0.1
+
+| Obszar | Wynik | Co sprawdzono |
+|---|---|---|
+| Python | 108/108 OK, 16,013 s | Walidacja konfiguracji, HTTPS, uprawnienia, sesje, profile klientów, kopie, rollback, ochrona i instalator |
+| Firefox 153.5.1 · nagłówek | 16/16 OK | PL i EN, jasny i ciemny motyw, szerokości 320, 360, 390 i 1280 px. Dokładny tekst Krzysztof Wojciechowski, wyliczone 8,1 px, różnica linii bazowych 0 px. Sprawdzono wariant standardowy i demonstracyjny |
+| Firefox · funkcje | 5/5 OK | Pierwsza konfiguracja, odczyty i czas HH:MM:SS, 22 wiersze urządzeń, wielojęzyczność, zmiana motywu, CRUD i przypisania, pola RS-232, SNMPv3 i NIS, sesja po ponownym otwarciu oraz przeładowaniu Gunicorn, wylogowanie |
+| NUT 2.8.1 · integration_multi.py | PASS | Sześć procesów sterowników, osiem symulowanych klientów, aliasy QNAP/DSM, dwa niezależne FSD, utrata zdalnego upsd |
+| NUT 2.8.1 · test-nut.sh | PASS | 21 równoczesnych klientów, secondary, różne długości haseł, krótkie odpytywanie QNAP, odmowa INSTCMD, utrata i powrót komunikacji |
+| Testy statyczne i JS | PASS | ShellCheck, node --check static/app.js, node test_status.js, git diff --check |
+| Cykl instalacyjny | PASS w symulacji | Konflikty, wznowienie, update, rollback, usunięcie, purge i ponowna instalacja z atrapami APT, systemd i PVE |
+| Ochrona | PASS w symulacji | OB, OL, progi krytyczne, nieaktualne dane, utrata komunikacji, wznowienie po restarcie, blokady, ponowna kontrola killpower oraz brak zamykania obcych grup |
+
+Testy Python, JS i NUT wykonano z rozpakowanego archiwum kodu w środowisku Linux. Firefox działał przez HTTPS z testowym zaufaniem, zewnętrznymi skryptami i ograniczoną izolacją procesów treści. Procesy NUT korzystały z symulatora lokalnego, drugiego upsd, agenta Net-SNMP z testowymi OID, pseudoterminala i symulatora apcupsd. W teście instalatora nie uruchamiano usług na produkcyjnym hoście.
+
+## Kontrola bezpieczeństwa
+
+Porównanie z bazą potwierdziło identyczność kodu Python, JavaScript, skryptów powłoki, zależności i jednostek systemd. Sprawdzono statyczny podpis w szablonie, brak nowych źródeł skryptów i brak zmian w regułach dostępu. Regresja obejmuje HTTPS, parę klucza i certyfikatu, CIDR, Origin, sesje, maskowanie sekretów, autoryzację NUT, izolację grup i bezpieczne warunki zamykania. Standardowy port NUT i NIS wymagają zaufanej sieci. Kopie zawierają sekrety. Wynik nie zastępuje niezależnego audytu.
+
+## Zakres potwierdzenia
+
+[Historia PVE](LAB-PVE9.md) oddziela rzeczywisty sprzęt i wyłączenia laboratoryjnego hosta od źródeł symulowanych. Dla RC 1 odnotowano zakończenie prób zgłoszone przez użytkownika. Szczegółowe wyniki testów na PVE nie zostały dostarczone. Dla 1.0.1 nie wykonywano fizycznego wyłączenia PVE, prób sprzętowych ani instalacji na PVE. Wykonanie wyłączenia przez zewnętrznych klientów pozostaje niepotwierdzone.
+
+## English summary
+
+All 108 Python tests, both NUT integrations, the JS status checks, five Firefox workflows and 16 header combinations passed. Firefox measured 8.1 CSS pixels and zero baseline offset. The installer and shutdown tests used simulated host services. The NUT processes were real with simulated hardware. RC 1 lab completion was reported without per-scenario PVE results. No physical PVE shutdown or hardware certification is claimed for 1.0.1.
+
+---
+
 # RC 1 · przegląd i regresja
 
 Gałąź rc-1 bazuje na Preview 4 `d047531ef7ad251a8cdb79815f05a2f52c3a386e`. Testy wykonano w izolowanym środowisku Linux. RC 1 pozostaje kandydatem do prób laboratoryjnych.

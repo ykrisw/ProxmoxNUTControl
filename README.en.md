@@ -1,15 +1,17 @@
-# ProxmoxNUTControl RC 1
+# ProxmoxNUTControl 1.0.1
+
+**FINAL** · `v1.0.1` · Author Krzysztof Wojciechowski · [MIT License](LICENSE)
 
 [Polski](README.md) · [Test report](TEST-REPORT.md) · [Lab evidence](LAB-PVE9.md)
 
-Release candidate for a standalone Proxmox VE 9 **lab** host. Keep a local console and independent power protection available. No container, VM or public repository is required. Do not use on a cluster, production host or existing third-party NUT installation. There is no import or migration of unmanaged NUT.
+Test on an isolated standalone Proxmox VE 9 lab host before deployment. Keep a local console and independent power protection available. No container, VM or public repository is required. Do not use on a cluster or existing third-party NUT installation. There is no import or migration of unmanaged NUT.
 
 ## Clean installation
 
-Use a clean node with active pve-guests, working Debian and PVE package sources, a fixed private IPv4 address and no other UPS shutdown manager. Inspect package changes before installation. Download the commit archive while signed into the private GitHub repository and transfer it to a fresh, root-controlled directory on the host. Run as root. Substitute the archive path, host IP, HTTPS port and administrator workstation CIDR.
+Use a clean node with active pve-guests, working Debian and PVE package sources, a fixed private IPv4 address and no other UPS shutdown manager. Inspect package changes before installation. Use the supplied archive. Verify it using `sha256sum -c ProxmoxNUTControl-1.0.1.tar.gz.sha256` alongside the checksum file. Stop on any mismatch. Extract to an empty root-controlled directory on the host. Run as root. Substitute the archive path, host IP, HTTPS port and administrator workstation CIDR.
 
 ```bash
-tar -xzf /root/ARCHIVE.tar.gz --strip-components=1
+tar -xzf /root/ProxmoxNUTControl-1.0.1.tar.gz --strip-components=1
 ./manage.sh check
 apt-get -s install nut-server nut-client nut-snmp python3-flask gunicorn sudo openssl
 ./manage.sh install --clean-host 192.168.10.20 8443 192.168.10.50/32
@@ -53,7 +55,7 @@ The guard runs independently of the panel. Its outage timer survives service res
 
 In Diagnostics, create a backup before changing configuration. Each backup replaces `/var/lib/pnc/backup.json`. Restore validates and reapplies the configuration. It does not restore the panel password, certificate or logs. Secure an off-host copy of /var/lib/pnc, /etc/nut and /etc/pnc including secrets and private keys. Keep the prior installer.
 
-For Preview 4 to RC 1, extract the new archive in a separate directory. Check all UPS units are online on mains and resolve any remote FSD first. During a maintenance window run as root:
+To upgrade from RC 1 to 1.0.1, extract the new archive in a separate directory. Check all UPS units are online on mains and resolve any remote FSD first. During a maintenance window run as root:
 
 ```bash
 ./manage.sh fingerprint

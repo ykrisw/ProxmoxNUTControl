@@ -1,9 +1,11 @@
-# ProxmoxNUTControl · RC 1
+# ProxmoxNUTControl 1.0.1
+
+**FINAL** · `v1.0.1` · Autor Krzysztof Wojciechowski · [Licencja MIT](LICENSE)
 
 **Polski** · [English installation and operations guide](README.en.md)
 
 Panel PL/EN dla UPS-ów USB, RS-232, SNMP, zdalnych NUT i apcupsd na samodzielnym węźle Proxmox VE.
-Wersja laboratoryjna. Nie instalować na produkcji. [Architektura](ARCHITECTURE.md) · [Raport testów](TEST-REPORT.md)
+Przed wdrożeniem przeprowadź próbę na odizolowanym węźle laboratoryjnym. [Architektura](ARCHITECTURE.md) · [Raport testów](TEST-REPORT.md)
 
 ## Symulator bez roota
 
@@ -31,9 +33,9 @@ pojawić się pojedynczy wpis SIM POWER OFF. Symulator nie otwiera portu NUT.
 Docelowa platforma to samodzielny węzeł PVE 9 / Debian 13, systemd i NUT 2.8.1. Wymagany
 jest działający pve-guests.service, skonfigurowane repozytoria APT i
 dostęp do konsoli. Zweryfikuj źródła przed uruchomieniem jako root.
-Pobierz archiwum tar.gz konkretnego commitu z prywatnego GitHub po zalogowaniu.
+Użyj przekazanego archiwum `ProxmoxNUTControl-1.0.1.tar.gz`. Jeśli masz również plik sumy kontrolnej, w katalogu pobierania wykonaj `sha256sum -c ProxmoxNUTControl-1.0.1.tar.gz.sha256`. Przy rozbieżności przerwij instalację.
 Przenieś je na węzeł i rozpakuj w pustym katalogu przez
-`tar -xzf ARCHIWUM.tar.gz --strip-components=1`. Skrypt korzysta z lokalnych
+`tar -xzf /root/ProxmoxNUTControl-1.0.1.tar.gz --strip-components=1`. Skrypt korzysta z lokalnych
 plików i repozytoriów APT. Na PVE nie potrzeba Git, konta ani tokenu GitHub.
 Przed instalacją ogranicz port panelu w zaporze do stacji administratora.
 Poniższy przykład wymaga podmiany IP hosta, portu HTTPS i sieci administratora.
@@ -52,7 +54,7 @@ sudo, instaluje aplikację w /opt/pnc i pyta o hasło. Maskuje nut-monitor,
 aby upsmon nie realizował równoległej polityki wyłączania. Przy przerwanej
 instalacji uruchom ponownie `./manage.sh check`, a następnie to samo polecenie instalacji. Instalator rozpoznaje znacznik rozpoczętej instalacji, a w starszej wersji także przerwę przed ustawieniem hasła po wdrożeniu plików PNC. Nie przejmuje działającej konfiguracji NUT. Jeśli dpkg zgłasza błąd, najpierw sprawdź stan pakietów. Do działającej instalacji używaj `update`.
 
-## Aktualizacja Preview 4 do RC 1
+## Aktualizacja do 1.0.1
 
 1. Zapewnij konsolę i okno serwisowe. W Diagnostyce wykonaj kopię. Zabezpiecz kopię poza hostem, w tym dane z `/var/lib/pnc`, `/etc/nut` i `/etc/pnc`. Zawierają hasła i klucz prywatny. Zachowaj poprzedni instalator.
 2. Sprawdź OL dla każdego UPS-a i brak oczekującego wyłączenia. Zdalne FSD blokuje aktualizację nawet przy OL. Najpierw ustal przyczynę na serwerze nadrzędnym. Uruchom poniższe polecenia jako root z nowego, osobno rozpakowanego katalogu.
@@ -107,9 +109,9 @@ Aktualizacja zachowuje istniejący certyfikat, także wydany przez poprzedni lok
 4. Na komputerze klienckim sprawdź `upsc qnapups@HOST:3493`. W kliencie NUT dla Windows, macOS, Linux lub TrueNAS podaj ten sam identyfikator, host i port. Przykład dla upsmon 2.8 to `MONITOR qnapups@HOST 1 NAZWA HASŁO secondary`. Na QNAP wybierz sieciowy UPS i podaj IP. Wymagania dotyczące kont zależą od firmware. Klientów skonfiguruj do samodzielnej reakcji na OB/LB. Test LOGIN i ograniczenia QuTS hero opisuje [procedura laboratoryjna](LAB-PVE9.md).
 5. Sprawdź zamykanie każdego gościa, ustawienia kolejności i limity czasu PVE oraz obsługę ACPI lub QEMU Guest Agent. Pozostaw rezerwę na wyłączenie gości i hosta. Dopiero wtedy wybierz próg czasowy (5–86400 s), poziom (1–100%), dowolny warunek lub oba. Przy aktywnej awarii zapis lub przywrócenie może skutkować natychmiastowym wyłączeniem.
 
-## RC 1 · połączenia i odczyty
+## Połączenia i odczyty
 
-Po aktualizacji z Preview 4 nie trzeba ponownie zapisywać ustawień. Dotychczasowe wpisy SNMP pozostają w wersji v2c. Po restarcie NUT sprawdź odczyty każdego źródła i przypisania IP.
+Po aktualizacji z RC 1 nie trzeba ponownie zapisywać ustawień. Źródła SNMP zachowują skonfigurowaną wersję i uwierzytelnianie. Po restarcie NUT sprawdź odczyty każdego źródła i przypisania IP.
 
 W kreatorze lub w zakładce **UPS** wybierz źródło osobno dla każdego zasilacza. Formularz pokazuje pola wybranego typu.
 
@@ -153,7 +155,7 @@ Kreator pojawia się przy pierwszym uruchomieniu bez zapisanej konfiguracji. Pó
 
 ### Profile
 
-| System | Zachowanie RC 1 |
+| System | Zachowanie 1.0.1 |
 |---|---|
 | QNAP QTS i QuTS hero | Dodanie urządzenia udostępnia `qnapups`. Odczyt bez LOGIN jest możliwy. Nie ma domyślnego hasła QNAP. Jeżeli konkretne oprogramowanie wymaga `admin`, użyj istniejącego konta albo dodaj je z właściwym hasłem w Ustawieniach. Odpowiedź `ERR VAR-NOT-SUPPORTED` na poprawne `GET VAR` dla znanego UPS potwierdza komunikację. Klient otrzymuje oryginalny błąd bez zastępczej wartości. |
 | Synology DSM | Alias `ups`. Dla aktywnego profilu LAN, jeśli nie ma własnego konta upsmon ani monuser, powstaje wyłącznie secondary `upsmon` ze znanym hasłem zgodności `secret`. Usługa LAN dopuszcza ten login i wariant `monuser` wyłącznie z adresów DSM. Po usunięciu ostatniego DSM konto automatyczne znika. Ręcznie zdefiniowane konta mają pierwszeństwo i własne hasła. |

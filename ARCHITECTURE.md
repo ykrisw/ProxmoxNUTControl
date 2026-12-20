@@ -1,4 +1,4 @@
-# RC 1
+# ProxmoxNUTControl 1.0.1
 Jedna instalacja obsługuje wiele źródeł i jeden niezależny węzeł PVE.
 Panel Gunicorn (konto pnc, HTTPS na prywatnym IPv4 i porcie z /etc/pnc/lan.env) przekazuje żądania JSON na stdin
 jednego programu sudo. Program waliduje dane ponownie, blokuje równoległe
@@ -28,7 +28,7 @@ Główna sekcja konfiguracji opisuje UPS hosta. Lista extra przechowuje kolejne 
 
 Przy wielu źródłach upsd pozostaje na loopback. Pnc-link wybiera grupę po adresie źródłowym, odrzuca nieznane IP i filtruje LIST UPS oraz nazwy w poleceniach. Nazwy qnapups i ups mogą wskazywać różne źródła dla różnych klientów. Zdalny NUT korzysta z dummy-ups w trybie repeater. Ochrona odpytuje źródło bezpośrednio. Pnc-link sprawdza dostępność upstream przed odczytem zmiennych, ponieważ repeater może zachować ostatnią próbkę. Replikacja może opóźniać odczyt. FSD nie jest wysyłane do serwera nadrzędnego. Host, upsd i pnc-link pozostają wspólnymi punktami awarii.
 
-## Połączenia Preview 4
+## Połączenia
 
 Wpisy USB i zdalnego NUT zachowują format Preview 3. Pole tty identyfikuje sterownik szeregowy z listy dozwolonych. Przy stosowaniu konfiguracji natywnej ścieżki są rozwiązywane do urządzeń znakowych ttyS, ttyUSB lub ttyACM i sprawdzane pod kątem kolizji. W ups.conf pozostaje podana trwała ścieżka.
 

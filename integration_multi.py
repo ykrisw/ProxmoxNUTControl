@@ -1,5 +1,6 @@
 """Non-root loopback integration with Debian NUT and a Net-SNMP RFC 1628 fixture."""
 
+import select, threading
 import asyncio, os, pwd, socket, subprocess, tempfile, time, secrets
 from pathlib import Path
 from contextlib import ExitStack
@@ -101,9 +102,10 @@ async def check_clients(mapping, listen, token, upstream):
         before = await states()
         print("before", before, flush=True)
         assert all(s.endswith('"OL"') for s in before[:4]) and all(
-            s.endswith('"OB"') for s in before[4:]
+            s.endswith('"OB"') for s in before[4:6]
         )
-        for g, charge in zip(mapping["groups"], (91, 76, 42)):
+        assert len(before) == 8 and all(s.endswith('"OL"') for s in before[6:])
+        for g, charge in zip(mapping["groups"], (91, 76, 42, 76)):
             for ip, alias in zip(g["ips"], ("qnapups", "ups")):
                 assert (await read(ip, alias, "battery.charge")).endswith(f'"{charge}"')
         assert await read("127.0.0.2", "bravo") == "ERR ACCESS-DENIED"
@@ -115,10 +117,53 @@ async def check_clients(mapping, listen, token, upstream):
         assert [i for i, s in enumerate(after) if "FSD" in s] == [0, 1, 2, 3], after
         stop(upstream)
         lost = await states()
-        assert lost[:4] == after[:4] and lost[4:] == ["ERR DATA-STALE"] * 2, lost
+        assert (
+            lost[:4] == after[:4]
+            and lost[6:] == after[6:]
+            and lost[4:6] == ["ERR DATA-STALE"] * 2
+        ), lost
         print(
-            "PASS 3 drivers, 6 clients, isolated QNAP/DSM aliases, 2 FSD, upstream failure"
+            "PASS 6 drivers including simulated serial, NIS, SNMPv2c and v3, 8 clients, isolated QNAP/DSM aliases, 2 FSD, upstream failure"
         )
+
+
+def simulated_ports(stack):
+    # Both peers stay local. No access to host serial devices.
+    master, slave = os.openpty()
+    stack.callback(os.close, master)
+    stack.callback(os.close, slave)
+    server = stack.enter_context(socket.socket())
+    server.bind(("127.0.0.1", 0))
+    server.listen()
+    done = threading.Event()
+
+    def respond():
+        buf = b""
+        while not done.is_set():
+            readable, _, _ = select.select([master, server], [], [], 0.1)
+            if master in readable:
+                buf += os.read(master, 512)
+                while b"\r" in buf:
+                    query, buf = buf.split(b"\r", 1)
+                    answer = {
+                        b"Q1": b"(230.0 230.0 230.0 025 50.0 27.0 25.0 00001001\r",
+                        b"F": b"#230.0 010 24.00 50.0\r",
+                        b"I": b"#LAB             TEST       1.0       \r",
+                    }.get(query)
+                    if answer:
+                        os.write(master, answer)
+            if server in readable:
+                with server.accept()[0] as conn:
+                    conn.settimeout(2)
+                    if conn.recv(8, socket.MSG_WAITALL) == b"\0\6status":
+                        msg = b"STATUS   : ONLINE\n"
+                        conn.sendall(len(msg).to_bytes(2, "big") + msg + b"\0\0")
+
+    worker = threading.Thread(target=respond, daemon=True)
+    worker.start()
+    stack.callback(worker.join, 3)
+    stack.callback(done.set)
+    return os.ttyname(slave), server.getsockname()[1]
 
 
 def main():
@@ -128,8 +173,11 @@ def main():
         d = Path(tmp)
         up = d / "up"
         up.mkdir()
+        auth, priv = secrets.token_hex(12), secrets.token_hex(12)
         snmp = port(socket.SOCK_DGRAM)
         (d / "snmp.conf.lab").write_text(f"""agentaddress udp:127.0.0.1:{snmp}
+createUser monitor SHA-256 {auth} AES {priv}
+rouser monitor priv
 rocommunity testnet 127.0.0.1
 sysObjectID .1.3.6.1.2.1.33
 override .1.3.6.1.2.1.33.1.1.1.0 octet_str Lab
@@ -159,11 +207,19 @@ override .1.3.6.1.2.1.33.1.4.1.0 integer 3
         ready("source", upstream_port, b"OB")
         listen = port()
         base = dict(level=30, mode="off", seconds=60)
+        tty, nis = simulated_ports(stack)
         cfg = {
             **DEFAULT,
             "name": "alpha",
             "listen": "192.0.2.1",
             "extra": [
+                dict(base, name="wire", driver="blazer_ser", tty="/dev/ttyS0"),
+                dict(
+                    base,
+                    name="nis",
+                    driver="apcupsd-ups",
+                    network=dict(address="192.0.2.5", port=nis),
+                ),
                 dict(
                     base,
                     name="bravo",
@@ -178,9 +234,21 @@ override .1.3.6.1.2.1.33.1.4.1.0 integer 3
                         address="192.0.2.3", remote="source", port=upstream_port
                     ),
                 ),
+                dict(
+                    base,
+                    name="delta",
+                    driver="snmp-ups",
+                    network=dict(
+                        address="192.0.2.4",
+                        secName="monitor",
+                        authProtocol="SHA256",
+                        authPassword=auth,
+                        privPassword=priv,
+                    ),
+                ),
             ],
         }
-        for i, group in enumerate(["alpha", "bravo", "charlie"]):
+        for i, group in enumerate(["alpha", "bravo", "charlie", "delta"]):
             for j, osname in enumerate(["QNAP QuTS hero", "Synology DSM"]):
                 cfg = edit_device(
                     cfg,
@@ -200,10 +268,23 @@ override .1.3.6.1.2.1.33.1.4.1.0 integer 3
             cfg,
             listen,
             token,
-            local + [("192.0.2.2", f"127.0.0.1:{snmp}"), ("192.0.2.3", "127.0.0.1")],
+            local
+            + [
+                ("/dev/ttyS0", tty),
+                ("192.0.2.5", "127.0.0.1"),
+                ("192.0.2.4", f"127.0.0.1:{snmp}"),
+                ("192.0.2.2", f"127.0.0.1:{snmp}"),
+                ("192.0.2.3", "127.0.0.1"),
+            ],
         )
         start_driver(stack, d, "snmp-ups", "bravo")
         start_driver(stack, d, "dummy-ups", "charlie")
+        start_driver(stack, d, "snmp-ups", "delta")
+        start_driver(stack, d, "blazer_ser", "wire")
+        start_driver(stack, d, "apcupsd-ups", "nis")
+        ready("wire", listen, b"OL")
+        ready("nis", listen, b"OL")
+        ready("delta", listen, b"OL")
         for name, status in zip(("alpha", "bravo", "charlie"), (b"OL", b"OL", b"OB")):
             ready(name, listen, status)
         mapping = routes(cfg)

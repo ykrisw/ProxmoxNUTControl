@@ -44,3 +44,13 @@ Po **symulacji 34% baterii** nastąpiło **rzeczywiste zamknięcie laboratoryjne
 2. Dodaj identyczne UPS-y USB z różnymi numerami, SNMP i zdalny NUT. Po zmianie portów USB i restarcie porównaj numery i odczyty z tabliczkami oraz niezależnymi pomiarami.
 3. Na odizolowanych klientach sprawdź LIST UPS, aliasy, zanik pojedynczy i równoczesny, powrót OL i utratę komunikacji. Zapisz FSD i reakcję każdego klienta.
 4. Pod nadzorem lokalnym wyłącz host przed pozostałymi grupami i sprawdź reakcje na utratę serwera. Zweryfikuj powrót usług oraz purge i reinstalację z wcześniej obecnym i nieobecnym nut-snmp.
+
+## Preview 3 · wyniki użytkownika na PVE 9.3.1
+
+Użytkownik potwierdził aktualizację z Preview 2 i równoczesne działanie czterech **symulowanych** UPS-ów, w tym trzech zdalnych NUT i jednego SNMP. Zaobserwował niezależne OL i OB, awarię dwóch źródeł jednocześnie, izolację FSD, przypisanie qnapups według klienta, zmianę przypisania ze zdalnego NUT na SNMP oraz utratę i odzyskanie łączności jednego UPS-a.
+
+Przy symulowanych 34% baterii UPS-a przypisanego do hosta nastąpiło **rzeczywiste automatyczne wyłączenie laboratoryjnego PVE**. Produkcyjny Proxmox i fizyczny Eaton pozostały nienaruszone. Próba nie potwierdza działania fizycznej karty SNMP ani wykonania wyłączenia przez klientów zewnętrznych.
+
+## Preview 4 · do wykonania na sprzęcie
+
+Po aktualizacji sprawdź zachowanie starego SNMP v2c i przypisań. Z ochroną wyłączoną porównaj odczyty z panelem UPS. Sprawdź właściwy przewód RS-232, prawa do portu, stabilność ścieżki po restarcie i ponownym podłączeniu, kartę SNMPv3 authPriv oraz serwer apcupsd. Zasymuluj utratę każdego źródła osobno. Sprawdź podpisy flag w PL/EN i oryginalną odpowiedź upsc. Dopiero po weryfikacji reguł i zapewnieniu konsoli wykonaj nadzorowane testy zamykania.

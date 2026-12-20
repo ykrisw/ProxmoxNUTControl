@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="pl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ProxmoxNUTControl · Preview 3</title>
+<title>ProxmoxNUTControl · Preview 4</title>
 <link rel="stylesheet" href="/static/style.css"><script defer src="/static/app.js"></script></head>
 <body>
 <header><strong><b>ϟ</b> Proxmox<span>NUT</span>Control</strong><small>PREVIEW 3</small>
@@ -47,9 +47,20 @@
 <p id="warning" data-t="W trybie wielu UPS dostęp LAN mają wyłącznie dodane adresy IP. Tylko UPS przypisany do Proxmoxa może wyłączyć host. Pozostałe reguły wysyłają FSD tylko w danej grupie. Po wyłączeniu hosta wszystkie grupy tracą ten serwer. Klienci wymagają własnej ochrony.|With multiple UPS units only registered IP addresses can connect over LAN. Only the UPS assigned to Proxmox can shut down the host. Other rules issue FSD within one group. When the host shuts down, all groups lose this server. Clients need independent protection."></p></div>
 <form id="wizard" novalidate class="card">
 <fieldset><legend id="sourceTitle">UPS</legend>
-<label><span data-t="Źródło|Source"></span><select id="kind"><option value="usb">USB</option><option value="snmp-ups">SNMP v2c</option><option value="dummy-ups" data-t="Zdalny NUT|Remote NUT"></option></select></label>
+<label><span data-t="Źródło|Source"></span><select id="kind"><option value="usb">USB</option><option value="serial">RS-232</option><option value="snmp-ups">SNMP v2c</option><option value="v3">SNMP v3</option><option value="apcupsd-ups">apcupsd (NIS)</option><option value="dummy-ups" data-t="Zdalny NUT|Remote NUT"></option></select></label>
+<div id="serialSource" hidden>
+<label><span data-t="Sterownik szeregowy|Serial driver"></span><select id="serialDriver">{% for driver in serial_drivers %}<option>{{driver}}</option>{% endfor %}</select></label>
+<label><span data-t="Port szeregowy|Serial port"></span><input id="tty" placeholder="/dev/ttyS0"></label>
+<p data-t="Wybierz wolny port dostępny dla konta nut. Dla adapterów użyj trwałej ścieżki /dev/serial/by-id/.|Use a free port accessible to the nut account. For adapters use a persistent /dev/serial/by-id/ path."></p></div>
 <div id="lanSource" hidden><label>IPv4<input id="sourceIP" inputmode="decimal"></label>
 <div id="snmpSource"><label><span data-t="Community SNMP tylko do odczytu|Read-only SNMP community"></span><input type="password" autocomplete="new-password" id="community"></label><p data-t="Puste pole zachowuje hasło dla tego samego adresu. SNMP v2c nie szyfruje ruchu.|Leave blank to keep the credential for the same address. SNMP v2c does not encrypt traffic."></p></div>
+<div id="v3Source" hidden>
+<label><span data-t="Użytkownik SNMP tylko do odczytu|Read-only SNMP user"></span><input id="secName" maxlength="32"></label>
+<label><span data-t="Uwierzytelnianie|Authentication"></span><select id="authProtocol"><option>SHA256</option><option>SHA384</option><option>SHA512</option><option>SHA</option></select></label>
+<label><span data-t="Hasło uwierzytelniania|Authentication password"></span><input type="password" autocomplete="new-password" id="authPassword"></label>
+<label><span data-t="Hasło szyfrowania AES|AES privacy password"></span><input type="password" autocomplete="new-password" id="privPassword"></label>
+<p data-t="authPriv · 8–128 znaków. Przy tym samym IP i użytkowniku puste pola zachowują hasła.|authPriv · 8–128 characters. Leave passwords blank to keep them for the same IP and user."></p></div>
+<div id="apcSource" hidden><label>Port NIS<input id="apcPort" type="number" value="3551"></label><p data-t="Tylko w zaufanej sieci. Połączenie bez szyfrowania.|Trusted networks only. This connection is unencrypted."></p></div>
 <div id="nutSource" class="row"><label><span data-t="Zdalny identyfikator UPS|Remote UPS ID"></span><input id="remoteID"></label><label>Port<input id="remotePort" type="number" value="3493"></label></div></div>
 <div id="usbSource">
 <button type="button" id="scan" data-t="Wykryj UPS|Detect UPS"></button><select id="usbPick" hidden></select><output id="found" aria-live="polite"></output>

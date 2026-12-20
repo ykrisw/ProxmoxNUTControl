@@ -1,3 +1,41 @@
+# Preview 4 · raport regresji
+
+Baza `bad4a133cb94270b4ea1e6907c537fc63da5d4cd` z gałęzi preview-3. Kod testów Python, JS i obu integracji NUT uruchomiono z rozpakowanego archiwum Git w izolowanym środowisku Linux.
+
+| Próba | Wynik | Zakres |
+|---|---|---|
+| Python unittest | 105/105 OK w 16,040 s | Dotychczasowe 99 testów i 6 nowych w test_connections.py. Walidacja źródeł, kolizje portów, aktualizacja istniejących wpisów, zmiany hosta, kopia i odtwarzanie, ukrywanie i zachowanie haseł, historia flag |
+| node test_status.js | OK | 14 flag z sekcji Status data NUT oraz ALARM i WAIT w PL/EN. Sprawdzono kolejność OB LB DISCHRG FSD, odstępy, kod spoza słownika, historię hosta i grup |
+| integration_multi.py | OK | Sześć jednoczesnych sterowników NUT 2.8.1, osiem klientów QNAP/DSM symulowanych na loopback, dwa FSD oraz utrata zdalnego upsd |
+| test-nut.sh | OK | Rzeczywisty protokół NUT, 21 równoczesnych klientów, secondary, anonimowe odczyty, odmowa INSTCMD, aliasy, QNAP VAR-NOT-SUPPORTED, utrata i powrót komunikacji, OL i FSD |
+| Ochrona | OK w symulacji | Awarie indywidualne i równoczesne, powrót zasilania, brak odczytów, liczniki po restarcie, wcześniejsze wyłączenie hosta i izolacja grup. Bez wyłączania rzeczywistego hosta |
+| Instalacja i obsługa | OK w symulacji | Instalacja, wznowienie, update, rollback, deinstalacja i purge. Atrapy PVE, systemd i APT |
+| Firefox 153.5.1 przez HTTPS | 5/5 scenariuszy OK | Kreator, pierwszy zapis i odświeżenie. Lista 22 urządzeń, zegar bez odpowiedzi API, motyw, PL/EN, szerokości 390 i 1280. Trwała sesja po ponownym otwarciu i przeładowaniu Gunicorn oraz wylogowanie. Zmiany UPS, hosta i klienta. Nowe typy połączeń, pola warunkowe, ukrycie i zachowanie haseł v3, OB DISCHRG na dashboardzie, liście i w diagnostyce |
+| Kontrole statyczne | OK | node --check static/app.js, ShellCheck dla skryptów, git diff --check |
+
+## Integracja NUT
+
+Działały rzeczywiste procesy sterowników i upsd. Wszystkie dane źródłowe były testowe.
+
+| Sterownik | Źródło |
+|---|---|
+| dummy-ups | Lokalny symulator OL zamiast fizycznego USB |
+| snmp-ups v2c | Net-SNMP snmpd ze zbiorem testowych OID RFC 1628 |
+| snmp-ups v3 | Ten sam agent przez authPriv, SHA256 i AES, z losowymi hasłami |
+| dummy-ups repeater | Drugi lokalny upsd z symulowanym OB |
+| blazer_ser | Pseudoterminal i symulowane odpowiedzi Megatec/Q1 |
+| apcupsd-ups | Lokalny symulator odpowiedzi status serwera NIS |
+
+Sprawdzono OL dla portu szeregowego i NIS. Dla pozostałych czterech źródeł sprawdzono dodatkowo poziomy baterii przez qnapups i ups oraz izolację sygnałów. FSD dla Bravo i Alpha nie objęło Charlie ani Delta. Po zatrzymaniu nadrzędnego upsd tylko klienci Charlie otrzymali DATA-STALE. Ostrzeżenia dotyczące niezaimplementowanych OID, praw grupy gniazd procesu bez roota i rozłączeń podczas kończenia próby nie przerwały odczytów kontrolnych.
+
+## Zakres potwierdzenia
+
+Polecenia do powtórzenia testów automatycznych zawiera [README](README.md#testy). Firefox działał w trybie headless na danych demonstracyjnych, z testowym zaufaniem TLS i ograniczoną izolacją procesu treści w środowisku testowym. Scenariusze Firefox wykonano zewnętrznym skryptem laboratoryjnym. Nie testowano fizycznego USB, kabla RS-232, karty SNMP, rzeczywistego serwera apcupsd, wszystkich wariantów sterowników i algorytmów ani prawdziwej aktualizacji PVE do Preview 4. Wyłączenie klientów zewnętrznych pozostaje niepotwierdzone.
+
+[Wyniki użytkownika z PVE 9.3.1](LAB-PVE9.md) dotyczą Preview 3. Użytkownik potwierdził m.in. cztery symulowane źródła, izolację FSD i rzeczywiste zamknięcie laboratoryjnego hosta przy symulowanym poziomie 34%.
+
+---
+
 # Preview 3 · Multi-UPS
 
 Baza Preview 2 `a72aecaf20f7fedb07a35bbb779a591c46bad724`. Testy w odizolowanym środowisku Linux. Kod testów Python i obie integracje NUT uruchomiono ponownie z rozpakowanego archiwum Git.

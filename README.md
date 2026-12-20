@@ -1,6 +1,6 @@
-# ProxmoxNUTControl · Preview 3
+# ProxmoxNUTControl · Preview 4
 
-Panel PL/EN dla UPS-ów USB, SNMP i zdalnych NUT na samodzielnym węźle Proxmox VE.
+Panel PL/EN dla UPS-ów USB, RS-232, SNMP, zdalnych NUT i apcupsd na samodzielnym węźle Proxmox VE.
 Wersja laboratoryjna. Nie instalować na produkcji. [Architektura](ARCHITECTURE.md) · [Raport testów](TEST-REPORT.md)
 
 ## Symulator bez roota
@@ -83,19 +83,40 @@ Aktualizacja zachowuje istniejący certyfikat, także wydany przez poprzedni lok
 
 ## Konfiguracja NUT
 
-1. Podłącz jeden UPS. Użyj wykrywania USB. Jeden rozpoznany wynik wybiera sterownik automatycznie. Przy wielu wynikach sprawdź model i numer seryjny. Identyfikator musi zaczynać się literą. Profil QNAP automatycznie dodaje alias qnapups w LAN.
+1. Wybierz źródło. Dla lokalnego UPS USB użyj wykrywania. Jeden rozpoznany wynik wybiera sterownik automatycznie. Przy wielu wynikach sprawdź model i numer seryjny. Identyfikator musi zaczynać się literą. Profil QNAP automatycznie dodaje alias qnapups w LAN.
 2. Pozostaw 127.0.0.1 lub wskaż konkretny adres IPv4 interfejsu serwera. Najpierw ogranicz TCP 3493 na zaporze PVE do zaufanych klientów. NUT pozwala na anonimowe odczyty, a protokół w tym profilu nie wymusza TLS. Konta secondary służą do monitorowania, nie mają uprawnień do poleceń UPS. Każdy klient powinien mieć własne konto.
 3. Przy pierwszym zapisie pozostaw ochronę wyłączoną. Sprawdź stan usług, odczyty i logi. Zapis uruchamia enumerację, restart sterowników oraz upsd. Przy błędzie następuje próba przywrócenia poprzedniej konfiguracji. Nie restartuj usług podczas awarii zasilania.
 4. Na komputerze klienckim sprawdź `upsc qnapups@HOST:3493`. W kliencie NUT dla Windows, macOS, Linux lub TrueNAS podaj ten sam identyfikator, host i port. Przykład dla upsmon 2.8 to `MONITOR qnapups@HOST 1 NAZWA HASŁO secondary`. Na QNAP wybierz sieciowy UPS i podaj IP. Wymagania dotyczące kont zależą od firmware. Klientów skonfiguruj do samodzielnej reakcji na OB/LB. Test LOGIN i ograniczenia QuTS hero opisuje [procedura laboratoryjna](LAB-PVE9.md).
 5. Sprawdź zamykanie każdego gościa, ustawienia kolejności i limity czasu PVE oraz obsługę ACPI lub QEMU Guest Agent. Pozostaw rezerwę na wyłączenie gości i hosta. Dopiero wtedy wybierz próg czasowy (5–86400 s), poziom (1–100%), dowolny warunek lub oba. Przy aktywnej awarii zapis lub przywrócenie może skutkować natychmiastowym wyłączeniem.
 
-## Preview 3 · wiele UPS-ów
+## Preview 4 · połączenia i odczyty
+
+Przed aktualizacją Preview 3 wykonaj kopię i przy stabilnym zasilaniu uruchom jako root `./manage.sh update` z rozpakowanego katalogu. Dotychczasowe wpisy SNMP pozostają w wersji v2c. Po restarcie NUT sprawdź odczyty każdego źródła i przypisania IP.
+
+W kreatorze lub w zakładce **UPS** wybierz źródło osobno dla każdego zasilacza. Formularz pokazuje pola wybranego typu.
+
+| Źródło | Konfiguracja |
+|---|---|
+| USB | Wykryj UPS i sprawdź model, sterownik i numer seryjny. |
+| RS-232 | Dobierz sterownik według [listy zgodności NUT](https://networkupstools.org/stable-hcl.html) i właściwy kabel producenta. Podaj wolny port, np. `/dev/ttyS0`, `/dev/ttyUSB0`, `/dev/ttyACM0`. Dla adapterów preferuj trwały identyfikator `/dev/serial/by-id/…`. |
+| SNMP v2c | IPv4 i community tylko do odczytu. Ruch nie jest szyfrowany. |
+| SNMP v3 | IPv4, użytkownik tylko do odczytu, uwierzytelnianie SHA256, SHA384, SHA512 lub SHA i dwa hasła. Wymagane authPriv oraz AES-128. Dobierz algorytm obsługiwany przez agenta i lokalny snmp-ups. |
+| Zdalny NUT | IPv4, port TCP (domyślnie 3493) oraz identyfikator dostępny do anonimowego odczytu. |
+| apcupsd (NIS) | IPv4 serwera z aktywnym NIS i port TCP (domyślnie 3551). Dostęp bez uwierzytelniania i szyfrowania. Ogranicz go na zaporze do hosta PVE. Nie instaluj apcupsd obok NUT na tym samym porcie sprzętowym. |
+
+**Port szeregowy.** Sprawdź, czy port nie jest konsolą systemową, nie obsługuje go getty, VM lub inna usługa i konto nut ma prawo odczytu i zapisu. Dla wskazanego urządzenia możesz użyć `sudo -u nut test -r /dev/ttyS0` oraz `sudo -u nut test -w /dev/ttyS0`. Instalator nie zmienia uprawnień wszystkich portów. Dopuszczono sterowniki apcsmart, blazer_ser, bcmxcp, mge-shut, mge-utalk, riello_ser, tripplite, tripplitesu, powerpanel i upscode2. Warianty wymagające dodatkowych opcji lub specjalnego okablowania wymagają sprawdzenia przed włączeniem ochrony.
+
+**SNMPv3.** Nazwa użytkownika ma 1–32 znaki z zestawu `A–Z a–z 0–9 _.-`. Każde hasło ma 8–128 znaków z zestawu `A–Z a–z 0–9 _.!@$%+=:,-`. Przy edycji puste pole zachowuje poprzedni sekret tego samego UPS-a przy niezmienionym IP i użytkowniku. Po zmianie IP lub użytkownika wpisz oba hasła. Kopie konfiguracji i pliki sterowników zawierają dane dostępowe.
+
+**Statusy.** Odczyt `OB LB DISCHRG` zobaczysz jako „OB (Praca na baterii) · LB (Niski poziom baterii) · DISCHRG (Rozładowywanie baterii)”. ALARM oznacza aktywny alarm, WAIT oczekiwanie na dane, a FSD sygnał wyłączenia. Nieznane kody pozostają widoczne. Zmiana języka dotyczy opisów w panelu. Surowe dzienniki i dane wysyłane do klientów zachowują oryginalną postać.
+
+## Wiele UPS-ów
 
 Zrób kopię ustawień. Na laboratoryjnym PVE przy zasilaniu sieciowym uruchom jako root `./manage.sh update` z nowego katalogu. Instalator wymaga dostępu do pakietu nut-snmp. Przy aktualizacji z Preview 2 dotychczasowy UPS zasila Proxmoxa. Urządzenia bez pola ups automatycznie należą do niego. Nie dodawaj ich ponownie. Sprawdź przypisania przed włączeniem ochrony.
 
 - W zakładce **UPS** dodaj kolejne źródła z unikalnymi nazwami. W **Urządzeniach** wybierz UPS dla każdego IP. Zanim usuniesz UPS, przenieś klientów i w razie potrzeby hosta. Reguła pozostaje przy UPS. Po zmianie źródła Proxmoxa sprawdź jej progi.
 - USB wymaga rozróżnialnych urządzeń. Przy identycznych VID/PID wymagane są unikalne trwałe numery seryjne. Porównaj je z urządzeniami. Sterowniki bcmxcp_usb i richcomm_usb stosuj jako jedyne źródło USB. Nie zgaduj kolejności po restarcie.
-- Dla SNMP podaj stały IPv4 i community tylko do odczytu (SNMPv2c, automatyczny MIB). Dla zdalnego NUT podaj IPv4, port i nazwę dostępną przez anonimowy odczyt. Używaj wydzielonej sieci. Chroń kopie ustawień zawierające sekrety.
+- Dla SNMP v2c podaj stały IPv4 i community tylko do odczytu (SNMPv2c, automatyczny MIB). Dla zdalnego NUT podaj IPv4, port i nazwę dostępną przez anonimowy odczyt. Używaj wydzielonej sieci. Chroń kopie ustawień zawierające sekrety.
 - Przy wielu UPS-ach dostęp LAN wymaga rejestracji źródłowego IP. Każdy klient widzi swoją grupę i jej aliasy. Konta upsd pozostają wspólne. Nie łącz klientów różnych grup za jednym NAT.
 - Tylko UPS hosta może zainicjować zamknięcie PVE. Reguły pozostałych grup zgłaszają FSD w lokalnym upsd dla konkretnej nazwy. Restart NUT przy zapisie przerywa połączenia i może skasować FSD. Zmieniaj ustawienia przy stabilnym zasilaniu.
 - **Po wyłączeniu centralnego PVE wszystkie grupy tracą ten serwer NUT i jego ochronę.** Klienci mogą niezależnie wyłączyć się po utracie łączności. Ustal ich lokalne reakcje, zapewnij niezależne monitorowanie tam, gdzie wymagane, i przetestuj kolejność zamykania. Dostarczenie FSD przy awarii komunikacji nie jest gwarantowane.
@@ -114,7 +135,7 @@ Kreator pojawia się przy pierwszym uruchomieniu bez zapisanej konfiguracji. Pó
 
 ### Profile
 
-| System | Zachowanie Preview 3 |
+| System | Zachowanie Preview 4 |
 |---|---|
 | QNAP QTS i QuTS hero | Dodanie urządzenia udostępnia `qnapups`. Odczyt bez LOGIN jest możliwy. Nie ma domyślnego hasła QNAP. Jeżeli konkretne oprogramowanie wymaga `admin`, użyj istniejącego konta albo dodaj je z właściwym hasłem w Ustawieniach. Odpowiedź `ERR VAR-NOT-SUPPORTED` na poprawne `GET VAR` dla znanego UPS potwierdza komunikację. Klient otrzymuje oryginalny błąd bez zastępczej wartości. |
 | Synology DSM | Alias `ups`. Dla aktywnego profilu LAN, jeśli nie ma własnego konta upsmon ani monuser, powstaje wyłącznie secondary `upsmon` ze znanym hasłem zgodności `secret`. Usługa LAN dopuszcza ten login i wariant `monuser` wyłącznie z adresów DSM. Po usunięciu ostatniego DSM konto automatyczne znika. Ręcznie zdefiniowane konta mają pierwszeństwo i własne hasła. |
@@ -165,15 +186,19 @@ Tylko dla czystej instalacji wykonanej przez ten instalator, z zapisem własnoś
 ./manage.sh uninstall --disable-protection --purge-nut
 ```
 
-Wybierz tę opcję od razu zamiast zwykłej deinstalacji. Skrypt sprawdza własność, nieznane pliki i próbę dpkg, usuwa maskę nut-monitor i zarządzane usługi. Usuwa wyłącznie pakiety nut-server oraz nut-client bez autoremove. Pozostawia biblioteki i narzędzia systemowe. Kończy kontrolą czystej instalacji. Usuń zapisany wyjątek witryny i ewentualne zaufanie do starego lokalnego CA. Brak zapisu własności w starszej instalacji blokuje automatyczne czyszczenie pakietów.
+Wybierz tę opcję od razu zamiast zwykłej deinstalacji. Skrypt sprawdza własność, nieznane pliki i próbę dpkg, usuwa maskę nut-monitor i zarządzane usługi. Usuwa nut-server i nut-client oraz zarządzany nut-snmp bez autoremove. Pozostawia biblioteki i narzędzia systemowe. Kończy kontrolą czystej instalacji. Usuń zapisany wyjątek witryny i ewentualne zaufanie do starego lokalnego CA. Brak zapisu własności w starszej instalacji blokuje automatyczne czyszczenie pakietów.
 
 ## Testy
 
 ```bash
 .venv/bin/python -m unittest -v
 bash test-nut.sh
+python3 integration_multi.py
+node test_status.js
 ```
 
 Drugi test jest opcjonalny. Wymaga użytkownika bez roota, wolnego portu
 13493, programów upsc, dummy-ups i upsd z pakietów Debiana. Używa prywatnego
 katalogu tymczasowego. NUT_LIB pozwala wskazać katalog z dummy-ups i upsd.
+
+Integracja wielu źródeł wymaga dodatkowo nut-snmp, snmpd, pseudoterminala i sterowników blazer_ser oraz apcupsd-ups. Uruchamiaj wyłącznie w izolowanym środowisku testowym bez roota. Node.js służy tylko do testu opisów PL/EN.

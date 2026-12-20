@@ -4,7 +4,7 @@ from collections import deque
 from pathlib import Path
 from flask import Flask, request, render_template, abort
 from werkzeug.security import check_password_hash, generate_password_hash
-from control import Control, DRIVERS, SYSTEMS, rpc
+from control import Control, DRIVERS, SERIAL, SYSTEMS, rpc
 
 app = Flask(__name__)
 app.config["TRUSTED_HOSTS"] = ["127.0.0.1", "localhost", "[::1]"]
@@ -58,7 +58,11 @@ def secure(r):
 @app.get("/")
 def index():
     return render_template(
-        "index.html", demo=not live, drivers=DRIVERS, systems=SYSTEMS
+        "index.html",
+        demo=not live,
+        drivers=DRIVERS,
+        serial_drivers=SERIAL,
+        systems=SYSTEMS,
     )
 
 

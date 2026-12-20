@@ -1,6 +1,43 @@
 const $ = id => document.getElementById(id)
 let en = localStorage.lang === 'en', step = 0, token = '', initialized = false, busy = false
-const t = s => s.split('|')[+en]
+// NUT new-drivers.txt, Status data. Keep all flags, including vendor extensions.
+const statusLabels={
+  OL:'Zasilanie sieciowe|On mains', OB:'Praca na baterii|On battery',
+  LB:'Niski poziom baterii|Low battery', HB:'Wysoki poziom baterii|High battery',
+  RB:'Wymień baterię|Replace battery', OVER:'Przeciążenie|Overload',
+  CHRG:'Ładowanie baterii|Battery charging', DISCHRG:'Rozładowywanie baterii|Battery discharging',
+  CAL:'Kalibracja|Calibration', OFF:'Wyjście UPS wyłączone|UPS output off',
+  BYPASS:'Tryb obejścia bez ochrony baterii|Bypass without battery protection',
+  TRIM:'Obniżanie napięcia|Reducing input voltage', BOOST:'Podwyższanie napięcia|Boosting input voltage',
+  FSD:'Sygnał wyłączenia|Shutdown signal', ALARM:'Aktywny alarm|Active alarm',
+  STALE:'Nieaktualne dane|Stale data', NOCOMM:'Brak łączności|No communication',
+  WAIT:'Oczekiwanie na dane sterownika|Waiting for driver data', UNKNOWN:'Nieznany stan UPS|Unknown UPS state',
+  enabled:'Włączone|Enabled', disabled:'Wyłączone|Disabled', muted:'Wyciszone|Muted',
+  on:'Włączone|On', off:'Wyłączone|Off', ok:'Stan prawidłowy|Normal', good:'W normie|Normal',
+  protected:'Zabezpieczone|Protected', unprotected:'Bez ochrony|Unprotected',
+  open:'Styk otwarty|Contact open', closed:'Styk zamknięty|Contact closed',
+  active:'Aktywny|Active', inactive:'Nieaktywny|Inactive',
+  'out-of-range':'Poza zakresem|Out of range', 'in-range':'W zakresie|In range',
+  'warning-low':'Ostrzeżenie o niskiej wartości|Low warning',
+  'warning-high':'Ostrzeżenie o wysokiej wartości|High warning',
+  'critical-low':'Krytycznie niska wartość|Critically low',
+  'critical-high':'Krytycznie wysoka wartość|Critically high',
+  'init.starting':'Uruchamianie sterownika|Starting driver', 'init.quiet':'Oczekiwanie przy starcie|Waiting at startup',
+  'init.device':'Inicjalizacja urządzenia|Initializing device', 'init.info':'Odczyt informacji o urządzeniu|Reading device information',
+  'init.updateinfo':'Pierwszy odczyt|Initial reading', 'reconnect.trying':'Ponowne łączenie|Reconnecting',
+  'reconnect.updateinfo':'Odczyt po połączeniu|Reading after reconnect', updateinfo:'Aktualizacja danych|Updating data',
+  quiet:'Oczekiwanie na kolejny odczyt|Waiting for next reading', dumping:'Przekazywanie danych|Dumping data',
+  'cleanup.upsdrv':'Zatrzymywanie sterownika|Stopping driver', 'cleanup.exit':'Kończenie pracy|Exiting',
+  charging:'Ładowanie baterii|Battery charging', discharging:'Rozładowywanie baterii|Battery discharging',
+  floating:'Ładowanie podtrzymujące|Float charge', resting:'Bateria w spoczynku|Battery at rest'
+}
+function power(status=''){
+  return status.trim().split(/\s+/).filter(Boolean).map(code=>{
+    const label=Object.hasOwn(statusLabels,code)?statusLabels[code]:'Nieznany status sterownika|Unknown driver status'
+    return code+' ('+label.split('|')[+en]+')'
+  }).join(' · ')
+}
+const t = s => s.split('|')[+en]?.replace(/\b(?:FSD|LB|OB|OL)\b/g,code=>power(code))
 const put = (id, s) => $(id).textContent = s
 const fields = document.querySelectorAll('fieldset')
 const tabs = document.querySelectorAll('nav button')
@@ -20,6 +57,8 @@ function rule(c){
   return c.mode==='off'? '': t('Wyłączenie |Shutdown ')+label[c.mode]
 }
 const errors={
+  tty:'Sprawdź port szeregowy, uprawnienia konta nut i przypisanie portu do jednego UPS-a.|Check the serial port, nut account permissions and that only one UPS uses the port.',
+  v3:'Sprawdź użytkownika i oba hasła SNMPv3. Hasło musi zawierać 8–128 znaków z zestawu A–Z a–z 0–9 _.!@$%+=:,-|Check the SNMPv3 user and both passwords. Use 8–128 characters from A–Z a–z 0–9 _.!@$%+=:,-',
   identity:'Wykryj każdy UPS USB osobno. Identyczne modele muszą mieć różne numery seryjne i sterownik z filtrami USB.|Detect each USB UPS separately. Identical models require unique serial numbers and a driver supporting USB filters.',
   assigned:'Najpierw przypisz klientów do innego UPS.|Reassign clients to another UPS first.',
   login:'Nieprawidłowe hasło administratora.|Incorrect administrator password.',
@@ -109,7 +148,10 @@ function fillUnits(id,c){
 function sourceFields(){
   const kind=$('kind').value
   $('usbSource').hidden=kind!=='usb'
-  $('lanSource').hidden=kind==='usb'
+  $('serialSource').hidden=kind!=='serial'
+  $('lanSource').hidden=['usb','serial'].includes(kind)
+  $('v3Source').hidden=kind!=='v3'
+  $('apcSource').hidden=kind!=='apcupsd-ups'
   $('snmpSource').hidden=kind!=='snmp-ups'
   $('nutSource').hidden=kind!=='dummy-ups'
 }
@@ -121,13 +163,18 @@ function selectUnit(u){
   put('found','')
   $('usbPick').replaceChildren()
   $('usbPick').hidden=true
-  $('kind').value=u.network?u.driver:'usb'
+  $('kind').value=u.tty?'serial':u.network?.secName?'v3':u.network?u.driver:'usb'
+  $('tty').value=u.tty||''
+  $('serialDriver').value=u.tty?u.driver:'apcsmart'
+  $('apcPort').value=u.driver==='apcupsd-ups'?u.network.port:3551
+  $('secName').value=u.network?.secName||''
+  $('authProtocol').value=u.network?.authProtocol||'SHA256'
   $('sourceIP').value=u.network?.address||''
   $('remoteID').value=u.network?.remote||''
-  $('remotePort').value=u.network?.port||3493
-  $('community').value=''
+  $('remotePort').value=u.driver==='dummy-ups'?u.network.port:3493
+  $('authPassword').value=$('privPassword').value=$('community').value=''
   $('ups').value=u.name
-  $('driver').value=u.network?'usbhid-ups':u.driver
+  $('driver').value=u.network||u.tty?'usbhid-ups':u.driver
   $('serial').value=u.usb?.serial||''
   $('level').value=u.level
   $('mode').value=u.mode
@@ -155,9 +202,18 @@ function sourceData(){
       data.usb??={driver:data.driver}
       data.usb.serial=$('serial').value.trim()
     }else if(data.usb)delete data.usb.serial
+  }else if(kind==='serial'){
+    data.driver=$('serialDriver').value
+    data.tty=$('tty').value.trim()
   }else{
     const address=$('sourceIP').value
-    data.network=kind==='snmp-ups'?{address,community:$('community').value}:{address,port:+$('remotePort').value,remote:$('remoteID').value}
+    if(kind==='v3'){
+      data.driver='snmp-ups'
+      data.network={address,secName:$('secName').value,authProtocol:$('authProtocol').value,
+        authPassword:$('authPassword').value,privPassword:$('privPassword').value}
+    }else if(kind==='apcupsd-ups')data.network={address,port:+$('apcPort').value}
+    else if(kind==='snmp-ups')data.network={address,community:$('community').value}
+    else data.network={address,port:+$('remotePort').value,remote:$('remoteID').value}
   }
   return data
 }
@@ -180,14 +236,14 @@ function renderFleet(s){
     const details=document.createElement('p')
     const reading=(k,unit)=>v[k]!=null?v[k]+unit:'—'
     details.textContent=[
-      [v['device.mfr']||v['ups.mfr']||u.usb?.manufacturer,v['device.model']||v['ups.model']||u.usb?.model,u.usb?.serial,u.network?.address].filter(Boolean).join(' '),
+      [v['device.mfr']||v['ups.mfr']||u.usb?.manufacturer,v['device.model']||v['ups.model']||u.usb?.model,u.usb?.serial,u.tty||u.network?.address].filter(Boolean).join(' '),
       v['ups.status']?power(v['ups.status']):t('Brak odczytu|No reading'),
       t('Bateria |Battery ')+reading('battery.charge','%'),
       t('Obciążenie |Load ')+reading('ups.load','%'),
       reading('input.voltage',' V'),t('Pozostało |Runtime ')+duration(v['battery.runtime']),
       g?.source==='battery'||g?.lost!=null?t('Awaria |Outage ')+duration(g.elapsed):'',
-      u.mode==='off'?t('Ochrona wyłączona|Protection disabled'):(i?'FSD · ':'')+rule(u),
-      g?.fired?'FSD':'',u.mode!=='off'&&!g?t('Ochrona niedostępna|Protection unavailable'):''
+      u.mode==='off'?t('Ochrona wyłączona|Protection disabled'):(i?power('FSD')+' · ':'')+rule(u),
+      g?.fired?power('FSD'):'',u.mode!=='off'&&!g?t('Ochrona niedostępna|Protection unavailable'):''
     ].filter(Boolean).join(' · ')
     const controls=document.createElement('div')
     controls.className='row'
@@ -216,7 +272,7 @@ function showStep(){
   put('configTitle',snapshot?.configured?document.querySelector('nav .active')?.textContent:t('Pierwsza konfiguracja|Initial setup'))
   put('next',t(snapshot?.configured||step===2?'Zastosuj|Apply':'Dalej →|Next →'))
   const config={mode:$('mode').value,seconds:timeout(),level:$('level').value}
-  put('summary',[$('ups').value,$('kind').value==='usb'?$('driver').value:$('kind').value,$('listen').value+':3493'].join(' · ')+'\n'+(rule(config)||t('Ochrona wyłączona|Protection disabled')))
+  put('summary',[$('ups').value,$('kind').value==='usb'?$('driver').value:$('kind').selectedOptions[0].textContent,$('listen').value+':3493'].join(' · ')+'\n'+(rule(config)||t('Ochrona wyłączona|Protection disabled')))
 }
 const sections=['hardware','settings','protection']
 let current='home',editing=''
@@ -284,16 +340,6 @@ const events={
   'FSD EMERGENCY NO WAIT':'FSD · tryb awaryjny bez oczekiwania|FSD · emergency shutdown without waiting',
   'FSD NOT CONFIRMED':'Nie potwierdzono FSD|FSD not confirmed'
 }
-function power(status=''){
-  const flags=status.split(/\s+/)
-  if(flags.includes('FSD'))return t('FSD · wymuszone wyłączenie|FSD · forced shutdown')
-  if(flags.includes('OFF'))return t('Wyjście UPS wyłączone|UPS output off')
-  if(flags.includes('BYPASS'))return t('Tryb obejścia|Bypass mode')
-  if(flags.includes('CAL'))return t('Kalibracja|Calibration')
-  if(flags.includes('OB')===flags.includes('OL'))return t('Nieznany stan UPS|Unknown UPS state')
-  const state=flags.includes('OB')?t('Praca na baterii|On battery'):t('Zasilanie sieciowe|On mains')
-  return state+(flags.includes('LB')?t(' · niski poziom baterii| · low battery'):'')
-}
 function historyLine(line){
   const match=line.match(/^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) (.+)$/)
   if(!match)return ''
@@ -302,7 +348,7 @@ function historyLine(line){
   if(key.startsWith('GROUP ')){
     const [,name,...parts]=key.split(' ')
     const rest=parts.join(' ')
-    return date+'  '+name+' · '+(rest.startsWith('UPS ')?power(rest.slice(4)):rest==='FSD'?'FSD':t(events[rest]||'Reguła grupy|Group rule'))
+    return date+'  '+name+' · '+(rest.startsWith('UPS ')?power(rest.slice(4)):rest==='FSD'?power(rest):t(events[rest]||'Reguła grupy|Group rule'))
   }
   if(Object.hasOwn(events,key))label=t(events[key])
   else if(key.startsWith('UPS '))label=power(key.slice(4))
@@ -359,7 +405,7 @@ function diagnostics(s){
   }
   for(const [key,value] of Object.entries(s.values)){
     const seconds=/^(battery\.runtime(\.(low|restart))?|ups\.(delay|timer)\.|ups\.test\.interval|driver\.parameter\.(pollinterval|pollfreq|offdelay|ondelay))/.test(key)
-    lines.push(key+': '+(seconds && Number(value)>=0?duration(value):value))
+    lines.push(key+': '+(/(?:\.status|driver\.state)$/.test(key)?power(value):seconds && Number(value)>=0?duration(value):value))
   }
   put('details',lines.join('\n')||t('Brak danych|No data'))
   const logs=[...s.events,...(s.journal||[])]
@@ -441,7 +487,7 @@ async function change(action,data){
       scan=null;put('found','');initialized=false
       $('editor').hidden=true
       $('clientPassword').value=''
-      $('community').value=''
+      $('authPassword').value=$('privPassword').value=$('community').value=''
       current=action==='unit'?'hardware':action==='device'?'devices':'home'
     }
     await refresh()

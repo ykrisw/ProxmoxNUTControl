@@ -23,9 +23,9 @@ DEFAULT = dict(
 UNITS = ["nut-server", "pnc-guard", "pve-guests"]
 
 
-def check(ok):
+def check(ok, reason="invalid"):
     if not ok:
-        raise ValueError("invalid")
+        raise ValueError(reason)
 
 
 SYSTEMS = (
@@ -42,8 +42,22 @@ SYSTEMS = (
 FIXED = SYSTEMS[:3]
 
 
-NETWORK = ("snmp-ups", "dummy-ups")
-UNIT_KEYS = {"name", "driver", "usb", "network", "mode", "level", "seconds"}
+SERIAL = (
+    "apcsmart",
+    "blazer_ser",
+    "bcmxcp",
+    "mge-shut",
+    "mge-utalk",
+    "riello_ser",
+    "tripplite",
+    "tripplitesu",
+    "powerpanel",
+    "upscode2",
+)
+TTY = r"/dev/tty(?:S|USB|ACM)[0-9]{1,4}"
+SNMP_SECRETS = ("community", "authPassword", "privPassword")
+NETWORK = ("snmp-ups", "dummy-ups", "apcupsd-ups")
+UNIT_KEYS = {"name", "driver", "usb", "network", "tty", "mode", "level", "seconds"}
 
 
 def units(c):
@@ -54,7 +68,11 @@ def public_unit(u):
     return {
         **u,
         **(
-            {"network": {k: v for k, v in u["network"].items() if k != "community"}}
+            {
+                "network": {
+                    k: v for k, v in u["network"].items() if k not in SNMP_SECRETS
+                }
+            }
             if "network" in u
             else {}
         ),
@@ -67,18 +85,24 @@ def target(u):
 
 
 def validate_source(u):
+    if u["driver"] in SERIAL:
+        check("usb" not in u and "network" not in u)
+        check(
+            isinstance(u.get("tty"), str)
+            and re.fullmatch(
+                TTY + r"|/dev/serial/by-id/[A-Za-z0-9_+-][A-Za-z0-9_+.-]{0,239}",
+                u["tty"],
+            ),
+            "tty",
+        )
+        return
+    check("tty" not in u)
     if u["driver"] not in NETWORK:
         check("network" not in u)
         return
     check("usb" not in u)
     n = u.get("network")
-    snmp = u["driver"] == "snmp-ups"
-    check(
-        isinstance(n, dict)
-        and n.keys()
-        == ({"address", "community"} if snmp else {"address", "port", "remote"})
-    )
-    check(isinstance(n["address"], str))
+    check(isinstance(n, dict) and isinstance(n.get("address"), str))
     ip = ipaddress.IPv4Address(n["address"])
     check(
         not (
@@ -88,13 +112,47 @@ def validate_source(u):
             or n["address"].startswith("0.")
         )
     )
-    if snmp:
-        check(
-            isinstance(n["community"], str)
-            and re.fullmatch("[A-Za-z0-9_.-]{1,128}", n["community"])
+    if u["driver"] == "snmp-ups":
+        if "secName" in n:
+            check(
+                n.keys()
+                == {
+                    "address",
+                    "secName",
+                    "authProtocol",
+                    "authPassword",
+                    "privPassword",
+                }
+            )
+            check(
+                isinstance(n["secName"], str)
+                and re.fullmatch("[A-Za-z0-9_.-]{1,32}", n["secName"]),
+                "v3",
+            )
+            check(n["authProtocol"] in ("SHA", "SHA256", "SHA384", "SHA512"))
+            for key in ("authPassword", "privPassword"):
+                check(
+                    isinstance(n[key], str)
+                    and re.fullmatch(r"[A-Za-z0-9_.!@$%+=:,-]{8,128}", n[key]),
+                    "v3",
+                )
+        else:
+            check(n.keys() == {"address", "community"})
+            check(
+                isinstance(n["community"], str)
+                and re.fullmatch("[A-Za-z0-9_.-]{1,128}", n["community"])
+            )
+        return
+    check(
+        n.keys()
+        == (
+            {"address", "port"}
+            if u["driver"] == "apcupsd-ups"
+            else {"address", "port", "remote"}
         )
-    else:
-        check(type(n["port"]) is int and 1 <= n["port"] <= 65535)
+    )
+    check(type(n["port"]) is int and 1 <= n["port"] <= 65535)
+    if u["driver"] == "dummy-ups":
         check(
             isinstance(n["remote"], str)
             and re.fullmatch("[A-Za-z][A-Za-z0-9_-]{0,30}", n["remote"])
@@ -118,11 +176,14 @@ def validate_fleet(c):
         key = u["name"].lower()
         check(key not in names)
         names.add(key)
-        if "network" in u:
+        if "tty" in u:
+            check(u["tty"] not in endpoints, "tty")
+            endpoints.add(u["tty"])
+        elif "network" in u:
             endpoint = (
                 target(u).lower()
                 if u["driver"] == "dummy-ups"
-                else u["network"]["address"]
+                else (u["network"]["address"], u["network"].get("port", 161))
             )
             check(endpoint not in endpoints and u["network"]["address"] != c["listen"])
             endpoints.add(endpoint)
@@ -144,8 +205,27 @@ def validate_fleet(c):
 
 def section(u):
     header = f'[{u["name"]}]\n driver = {u["driver"]}\n'
+    if u["driver"] in SERIAL:
+        return header + f' port = {u["tty"]}\n'
+    if u["driver"] == "apcupsd-ups":
+        n = u["network"]
+        return header + f' port = {n["address"]}:{n["port"]}\n'
     if u["driver"] == "snmp-ups":
         n = u["network"]
+        if "secName" in n:
+            return (
+                header
+                + f' port = {n["address"]}\n snmp_version = v3\n pollfreq = 5\n mibs = auto\n secLevel = authPriv\n privProtocol = AES\n'
+                + "".join(
+                    f' {key} = "{n[key]}"\n'
+                    for key in (
+                        "secName",
+                        "authProtocol",
+                        "authPassword",
+                        "privPassword",
+                    )
+                )
+            )
         return (
             header
             + f' port = {n["address"]}\n snmp_version = v2c\n pollfreq = 5\n community = "{n["community"]}"\n mibs = auto\n'
@@ -160,13 +240,15 @@ def section(u):
 
 def keep_secret(unit, old):
     n = unit.get("network")
+    previous = (old or {}).get("network", {})
     if (
         isinstance(n, dict)
-        and n.get("community") == ""
-        and old
-        and n.get("address") == old.get("network", {}).get("address")
+        and n.get("address") == previous.get("address")
+        and n.get("secName") == previous.get("secName")
     ):
-        n["community"] = old["network"].get("community", "")
+        for key in SNMP_SECRETS:
+            if n.get(key) == "" and key in previous:
+                n[key] = previous[key]
 
 
 def change_unit(c, data):
@@ -364,7 +446,7 @@ def validate(c):
     # Optional fields preserve the Preview 1 and Preview 2 file formats.
     check(
         isinstance(c, dict)
-        and c.keys() - {"qnap_compat", "usb", "devices", "extra", "network"}
+        and c.keys() - {"qnap_compat", "usb", "devices", "extra", "network", "tty"}
         == DEFAULT.keys()
     )
     compat = c.get("qnap_compat", False)
@@ -375,7 +457,7 @@ def validate(c):
         and c["name"].lower() != "global"
     )
     check(
-        c["driver"] in DRIVERS + NETWORK
+        c["driver"] in DRIVERS + NETWORK + SERIAL
         and c["mode"] in ("off", "time", "charge", "any", "both")
     )
     check(isinstance(c["listen"], str))
@@ -589,6 +671,8 @@ def error_code(exc):
         return "address"
     return {
         "identity": "identity",
+        "tty": "tty",
+        "v3": "v3",
         "assigned": "assigned",
         "UPS offline": "offline",
         "mains": "mains",
@@ -610,7 +694,7 @@ def rpc(control, action, data):
 
 
 SENSITIVE = re.compile(
-    r"community|(?<![a-z])pass(?:word|wd)?\b|secret|token|authorization|api[_-]?key|private[_-]?key|bearer\s|://[^/\s]+@",
+    r"(?:auth|priv)password|community|(?<![a-z])pass(?:word|wd)?\b|secret|token|authorization|api[_-]?key|private[_-]?key|bearer\s|://[^/\s]+@",
     re.I,
 )
 
@@ -808,6 +892,17 @@ class Control:
         files = render(c, secrets.token_hex(24))
         if not self.demo:
             require_local(c["listen"])
+            ports = set()
+            for u in units(c):
+                if "tty" in u:
+                    port = Path(u["tty"]).resolve()
+                    check(
+                        re.fullmatch(TTY, str(port))
+                        and port.is_char_device()
+                        and port not in ports,
+                        "tty",
+                    )
+                    ports.add(port)
             if any(u["driver"] == "dummy-ups" for u in units(c)):
                 local = {
                     v.get("local")
@@ -1035,10 +1130,13 @@ class Control:
                 local = dict(age=0, method="NUT", connected=True)
         # Short passwords frequently coincide with a voltage, timestamp or status.
         masks = [p for p in c["users"].values() if len(p) >= 6]
-        communities = [
-            u["network"]["community"] for u in units(c) if u["driver"] == "snmp-ups"
+        snmp_secrets = [
+            v
+            for u in units(c)
+            for k, v in u.get("network", {}).items()
+            if k in SNMP_SECRETS
         ]
-        masks.extend(p for p in communities if len(p) >= 6)
+        masks.extend(p for p in snmp_secrets if len(p) >= 6)
         public = {**c, "users": list(c["users"])}
         if "devices" in public:
             public["devices"] = [{"ups": c["name"], **d} for d in c["devices"]]
@@ -1071,7 +1169,7 @@ class Control:
             events=[redact(line, masks) for line in events],
             journal_error=journal_error,
             journal=[
-                redact(line, [*communities, *c["users"].values()]) for line in journal
+                redact(line, [*snmp_secrets, *c["users"].values()]) for line in journal
             ],
             services=services,
             guard=heartbeat,
@@ -1195,13 +1293,13 @@ class Watchdog:
 
     def observe(self, name, status, now):
         state = source(status)
-        if self.last != (name, state):
+        # Record flag changes even when the protection state has not changed.
+        flags = " ".join(status.split())[:256] or "UNKNOWN"
+        if self.last != (name, flags):
             self.control.log(
-                (("GROUP " + self.group + " ") if self.group else "")
-                + "UPS "
-                + (status if state != "unknown" else "UNKNOWN")
+                (("GROUP " + self.group + " ") if self.group else "") + "UPS " + flags
             )
-            self.last = (name, state)
+            self.last = (name, flags)
         if self.name != name or (state == "mains" and "FSD" not in status.split()):
             self.name = name
             self.since = self.lost = None

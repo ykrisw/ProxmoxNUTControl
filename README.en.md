@@ -1,6 +1,6 @@
 # ProxmoxNUTControl 1.0.2
 
-**Pending approval** · `release-1.0.2` · Author Krzysztof Wojciechowski · [MIT License](LICENSE)
+**FINAL** · [v1.0.2](https://github.com/ykrisw/ProxmoxNUTControl/releases/tag/v1.0.2) · Author Krzysztof Wojciechowski · [MIT License](LICENSE)
 
 [Polski](README.md) · [Test report](TEST-REPORT.md) · [Lab evidence](LAB-PVE9.md)
 
@@ -18,6 +18,13 @@ Use the upgrade procedure for an existing ProxmoxNUTControl deployment.
 **Evidence limits.** Earlier versions were tested with a physical Eaton Ellipse PRO 1600 and a lab host shutting down with a VM and LXC at a simulated 34% charge. RC 1 testing on PVE 9.3.1 used simulated sources. Physical RS-232 links, SNMP cards, all driver and firmware combinations and actual external client shutdown remain unverified. All groups lose the central NUT server when the host stops. See the [test report](TEST-REPORT.md).
 
 ## Clean installation
+
+After downloading both files from GitHub, restore the spaces in their names. In the download directory run
+
+```bash
+mv -n ProxmoxNUTControl.1.0.2.tar.gz "ProxmoxNUTControl 1.0.2.tar.gz"
+mv -n ProxmoxNUTControl.1.0.2.tar.gz.sha256 "ProxmoxNUTControl 1.0.2.tar.gz.sha256"
+```
 
 Use a clean node with active pve-guests, working Debian and PVE package sources, a fixed private IPv4 address and no other UPS shutdown manager. Inspect package changes before installation. Obtain `ProxmoxNUTControl 1.0.2.tar.gz` and `ProxmoxNUTControl 1.0.2.tar.gz.sha256`. The checksum applies only to the attached installer. Verify it using `sha256sum -c "ProxmoxNUTControl 1.0.2.tar.gz.sha256"` alongside the checksum file. Stop on any mismatch. Extract to an empty root-controlled directory on the host. Run as root. Substitute the archive path, host IP, HTTPS port and administrator workstation CIDR.
 

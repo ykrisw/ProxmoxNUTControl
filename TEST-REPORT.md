@@ -1,6 +1,6 @@
-# ProxmoxNUTControl 1.0.2 · raport przed zatwierdzeniem
+# ProxmoxNUTControl 1.0.2 · raport testów
 
-Krzysztof Wojciechowski · [MIT](LICENSE) · gałąź `release-1.0.2`. Bazą jest `v1.0.1` (`48719027a3a854e57edfeb329b4db2ee4557e05e`). Prace wykonano w odizolowanym środowisku Linux. Nie korzystano z produkcyjnego Proxmoxa.
+Krzysztof Wojciechowski · [MIT](LICENSE) · wydanie `v1.0.2`. Bazą jest `v1.0.1` (`48719027a3a854e57edfeb329b4db2ee4557e05e`). Prace wykonano w odizolowanym środowisku Linux. Nie korzystano z produkcyjnego Proxmoxa.
 
 ## Wyniki regresji
 

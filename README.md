@@ -1,6 +1,6 @@
 # ProxmoxNUTControl 1.0.2
 
-**Do zatwierdzenia** · `release-1.0.2` · Autor Krzysztof Wojciechowski · [Licencja MIT](LICENSE)
+**FINAL** · [v1.0.2](https://github.com/ykrisw/ProxmoxNUTControl/releases/tag/v1.0.2) · Autor Krzysztof Wojciechowski · [Licencja MIT](LICENSE)
 
 **Polski** · [English installation and operations guide](README.en.md)
 
@@ -44,6 +44,13 @@ pojawić się pojedynczy wpis SIM POWER OFF. Symulator nie otwiera portu NUT.
 Docelowa platforma to samodzielny węzeł PVE 9 / Debian 13, systemd i NUT 2.8.1. Wymagany
 jest działający pve-guests.service, skonfigurowane repozytoria APT i
 dostęp do konsoli. Zweryfikuj źródła przed uruchomieniem jako root.
+Po pobraniu obu plików z GitHuba przywróć spacje w nazwach. W katalogu pobierania wykonaj
+
+```bash
+mv -n ProxmoxNUTControl.1.0.2.tar.gz "ProxmoxNUTControl 1.0.2.tar.gz"
+mv -n ProxmoxNUTControl.1.0.2.tar.gz.sha256 "ProxmoxNUTControl 1.0.2.tar.gz.sha256"
+```
+
 Pobierz przekazane pliki `ProxmoxNUTControl 1.0.2.tar.gz` i `ProxmoxNUTControl 1.0.2.tar.gz.sha256`. Suma dotyczy instalatora. W katalogu z oboma plikami wykonaj `sha256sum -c "ProxmoxNUTControl 1.0.2.tar.gz.sha256"`. Przy rozbieżności przerwij instalację.
 Przenieś archiwum na węzeł i rozpakuj w pustym katalogu przez
 `tar -xzf "/root/ProxmoxNUTControl 1.0.2.tar.gz" --strip-components=1`. Skrypt korzysta z lokalnych

@@ -1,0 +1,5 @@
+paramiko==4.0.0
+cryptography==46.0.5
+bcrypt==5.0.0
+PyNaCl==1.6.2
+pyinstaller==6.19.0

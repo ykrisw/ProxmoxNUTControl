@@ -71,7 +71,12 @@ conflict(){
   command -v upsd >/dev/null || pgrep -x 'upsd|upsmon' >/dev/null || [[ -n $ports ]]
 }
 password(){
-  PNC_HOST=yes /usr/bin/python3 "$base/app.py" password
+  if [[ ${PNC_DESKTOP:-} == 1 ]]; then
+    PNC_HOST=yes /usr/bin/python3 "$base/app.py" password <&8
+    exec 8<&-
+  else
+    PNC_HOST=yes /usr/bin/python3 "$base/app.py" password
+  fi
   chown root:pnc "$admin"
   chmod 640 "$admin"
 }
@@ -304,6 +309,7 @@ case ${1:-} in
   else
     /usr/bin/python3 -I lan.py check "${@:3}"
   fi
+  if [[ ${PNC_DESKTOP:-} == 1 ]]; then exec 8<&0 </dev/null; fi
   apt-get update
   if [[ ! -d $state ]]; then
     staging=$(mktemp -d "$state.tmp.XXXXXX")

@@ -6,9 +6,20 @@
 
 Test on an isolated standalone Proxmox VE 9 lab host before deployment. Keep a local console and independent power protection available. No container, VM or public repository is required. Do not use on a cluster or existing third-party NUT installation. There is no import or migration of unmanaged NUT.
 
+## Production deployment on standalone Proxmox VE 9
+
+Use the upgrade procedure for an existing ProxmoxNUTControl deployment.
+
+1. **Before deployment**, test your UPS, driver, firmware and clients in isolation. Exercise battery operation, mains recovery, communication loss, reboot and guest shutdown. Measure VM and LXC shutdown time under load. Allow a margin for clients and battery aging. Keep outage and FSD drills off production.
+2. **During a maintenance window**, arrange independent console access, verified off-host backups and fallback protection. Ensure network switches and remote sources retain power during outages. Restrict access by firewall before starting services.
+3. **Before enabling rules**, compare readings with the UPS, check host and client assignments and confirm OL. Run `systemctl is-active pve-guests nut-server pnc-guard pnc-web` and, when LAN routes are active, `systemctl is-active pnc-link`. Verify readings from each client. A green indicator only confirms communication.
+4. **After deployment**, monitor service health, data freshness, battery condition and certificate expiration. Repeat checks after reboots and configuration changes. Keep fallback protection in place during recovery.
+
+**Evidence limits.** Earlier versions were tested with a physical Eaton Ellipse PRO 1600 and a lab host shutting down with a VM and LXC at a simulated 34% charge. RC 1 testing on PVE 9.3.1 used simulated sources. Physical RS-232 links, SNMP cards, all driver and firmware combinations and actual external client shutdown remain unverified. All groups lose the central NUT server when the host stops. See the [test report](TEST-REPORT.md).
+
 ## Clean installation
 
-Use a clean node with active pve-guests, working Debian and PVE package sources, a fixed private IPv4 address and no other UPS shutdown manager. Inspect package changes before installation. Use the supplied archive. Verify it using `sha256sum -c ProxmoxNUTControl-1.0.1.tar.gz.sha256` alongside the checksum file. Stop on any mismatch. Extract to an empty root-controlled directory on the host. Run as root. Substitute the archive path, host IP, HTTPS port and administrator workstation CIDR.
+Use a clean node with active pve-guests, working Debian and PVE package sources, a fixed private IPv4 address and no other UPS shutdown manager. Inspect package changes before installation. Sign in and download both ProxmoxNUTControl-1.0.1.tar.gz and its .sha256 file from [release v1.0.1](https://github.com/ykrisw/ProxmoxNUTControl/releases/tag/v1.0.1). The checksum applies only to the attached installer. Verify it using `sha256sum -c ProxmoxNUTControl-1.0.1.tar.gz.sha256` alongside the checksum file. Stop on any mismatch. Extract to an empty root-controlled directory on the host. Run as root. Substitute the archive path, host IP, HTTPS port and administrator workstation CIDR.
 
 ```bash
 tar -xzf /root/ProxmoxNUTControl-1.0.1.tar.gz --strip-components=1

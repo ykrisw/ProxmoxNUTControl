@@ -2,7 +2,7 @@
 
 **v1.0.1** · Krzysztof Wojciechowski · [MIT](LICENSE)
 
-Baza `ec431b6e9567b965ea78299f883f553329be59c4`. Wersja przygotowana do zatwierdzenia. W aplikacji zmieniono wyłącznie tytuł karty, podpis autora i jego układ w nagłówku. Oznaczenia wcześniejszych wersji w historii testów określają pochodzenie wyników.
+Baza `ec431b6e9567b965ea78299f883f553329be59c4`. Wersja zatwierdzona do wydania. W aplikacji zmieniono wyłącznie tytuł karty, podpis autora i jego układ w nagłówku. Oznaczenia wcześniejszych wersji w historii testów określają pochodzenie wyników.
 
 ## Regresja 1.0.1
 

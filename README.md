@@ -28,13 +28,24 @@ ustaw 10 sekund i tryb czasowy. Po zapisaniu zasymuluj zanik i powrót
 przed upływem 10 sekund. Powtórz zanik na 15 sekund. W dzienniku powinien
 pojawić się pojedynczy wpis SIM POWER OFF. Symulator nie otwiera portu NUT.
 
-## Instalacja natywna wyłącznie na czystym węźle testowym
+## Wdrożenie produkcyjne na samodzielnym Proxmox VE 9
+
+**Zakres.** Wersja 1.0.1 jest przeznaczona dla samodzielnych węzłów. Klaster i migracja z obcej instalacji NUT nie są obsługiwane. W istniejącej instalacji ProxmoxNUTControl użyj procedury aktualizacji.
+
+1. **Przed wdrożeniem** sprawdź w laboratorium konkretny UPS, sterownik, firmware i klientów. Przetestuj OB, powrót OL, utratę komunikacji, restart i zamknięcie gości. Zmierz czas zamykania VM i LXC pod obciążeniem. Dobierz próg z zapasem na klientów i zużycie baterii. Próby zaniku i FSD wykonuj poza produkcją.
+2. **W oknie serwisowym** zapewnij konsolę niezależną od panelu, sprawdzone kopie poza hostem i zastępczą ochronę. Upewnij się, że przełączniki i zdalne źródła pozostaną zasilane. Ogranicz porty zaporą przed uruchomieniem usług.
+3. **Przed włączeniem reguł** porównaj odczyty z UPS-em, sprawdź przypisanie hosta i klientów oraz potwierdź OL. Sprawdź `systemctl is-active pve-guests nut-server pnc-guard pnc-web`, a przy aktywnych trasach LAN również `systemctl is-active pnc-link`. Sprawdź odczyty z każdego klienta. Zielony status nie potwierdza gotowości do wyłączenia.
+4. **Po wdrożeniu** monitoruj usługi, aktualność danych, stan baterii i termin ważności certyfikatu. Ponów kontrole po restarcie i każdej zmianie konfiguracji. Przy błędzie zachowaj niezależną ochronę i użyj procedury odzyskiwania opisanej poniżej.
+
+**Granice weryfikacji.** Fizyczny Eaton Ellipse PRO 1600 i zamknięcie laboratoryjnego hosta z VM i LXC sprawdzano we wcześniejszych wersjach. Próg 34% był symulowany. Próby RC 1 na PVE 9.3.1 obejmowały symulatory. Fizyczne RS-232, karty SNMP, wszystkie kombinacje sterowników i firmware oraz wyłączanie klientów zewnętrznych pozostają niepotwierdzone. Po wyłączeniu hosta wszystkie grupy tracą centralny serwer NUT. Szczegóły zawiera [raport](TEST-REPORT.md).
+
+## Czysta instalacja natywna
 
 Docelowa platforma to samodzielny węzeł PVE 9 / Debian 13, systemd i NUT 2.8.1. Wymagany
 jest działający pve-guests.service, skonfigurowane repozytoria APT i
 dostęp do konsoli. Zweryfikuj źródła przed uruchomieniem jako root.
-Użyj przekazanego archiwum `ProxmoxNUTControl-1.0.1.tar.gz`. Jeśli masz również plik sumy kontrolnej, w katalogu pobierania wykonaj `sha256sum -c ProxmoxNUTControl-1.0.1.tar.gz.sha256`. Przy rozbieżności przerwij instalację.
-Przenieś je na węzeł i rozpakuj w pustym katalogu przez
+Po zalogowaniu pobierz z [wydania v1.0.1](https://github.com/ykrisw/ProxmoxNUTControl/releases/tag/v1.0.1) załączniki `ProxmoxNUTControl-1.0.1.tar.gz` i `ProxmoxNUTControl-1.0.1.tar.gz.sha256`. Suma dotyczy instalatora. W katalogu z oboma plikami wykonaj `sha256sum -c ProxmoxNUTControl-1.0.1.tar.gz.sha256`. Przy rozbieżności przerwij instalację.
+Przenieś archiwum na węzeł i rozpakuj w pustym katalogu przez
 `tar -xzf /root/ProxmoxNUTControl-1.0.1.tar.gz --strip-components=1`. Skrypt korzysta z lokalnych
 plików i repozytoriów APT. Na PVE nie potrzeba Git, konta ani tokenu GitHub.
 Przed instalacją ogranicz port panelu w zaporze do stacji administratora.
@@ -43,6 +54,7 @@ Instalator odmawia pracy przy obecności konfiguracji Corosync. Nie instaluj na 
 
 ```bash
 ./manage.sh check
+apt-get -s install nut-server nut-client nut-snmp python3-flask gunicorn sudo openssl
 ./manage.sh install --clean-host 192.168.10.20 8443 192.168.10.50/32
 systemctl status pnc-web pnc-guard
 ```
@@ -132,7 +144,7 @@ W kreatorze lub w zakładce **UPS** wybierz źródło osobno dla każdego zasila
 
 ## Wiele UPS-ów
 
-Zrób kopię ustawień. Na laboratoryjnym PVE przy zasilaniu sieciowym uruchom jako root `./manage.sh update` z nowego katalogu. Instalator wymaga dostępu do pakietu nut-snmp. Przy aktualizacji z Preview 2 dotychczasowy UPS zasila Proxmoxa. Urządzenia bez pola ups automatycznie należą do niego. Nie dodawaj ich ponownie. Sprawdź przypisania przed włączeniem ochrony.
+Zrób kopię ustawień. W oknie serwisowym przy zasilaniu sieciowym uruchom jako root `./manage.sh update` z nowego katalogu. Instalator wymaga dostępu do pakietu nut-snmp. Przy aktualizacji z Preview 2 dotychczasowy UPS zasila Proxmoxa. Urządzenia bez pola ups automatycznie należą do niego. Nie dodawaj ich ponownie. Sprawdź przypisania przed włączeniem ochrony.
 
 - W zakładce **UPS** dodaj kolejne źródła z unikalnymi nazwami. W **Urządzeniach** wybierz UPS dla każdego IP. Zanim usuniesz UPS, przenieś klientów i w razie potrzeby hosta. Reguła pozostaje przy UPS. Po zmianie źródła Proxmoxa sprawdź jej progi.
 - USB wymaga rozróżnialnych urządzeń. Przy identycznych VID/PID wymagane są unikalne trwałe numery seryjne. Porównaj je z urządzeniami. Sterowniki bcmxcp_usb i richcomm_usb stosuj jako jedyne źródło USB. Nie zgaduj kolejności po restarcie.

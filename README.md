@@ -44,9 +44,9 @@ pojawić się pojedynczy wpis SIM POWER OFF. Symulator nie otwiera portu NUT.
 Docelowa platforma to samodzielny węzeł PVE 9 / Debian 13, systemd i NUT 2.8.1. Wymagany
 jest działający pve-guests.service, skonfigurowane repozytoria APT i
 dostęp do konsoli. Zweryfikuj źródła przed uruchomieniem jako root.
-Pobierz przekazane pliki `ProxmoxNUTControl-1.0.2.tar.gz` i `ProxmoxNUTControl-1.0.2.tar.gz.sha256`. Suma dotyczy instalatora. W katalogu z oboma plikami wykonaj `sha256sum -c ProxmoxNUTControl-1.0.2.tar.gz.sha256`. Przy rozbieżności przerwij instalację.
+Pobierz przekazane pliki `ProxmoxNUTControl 1.0.2.tar.gz` i `ProxmoxNUTControl 1.0.2.tar.gz.sha256`. Suma dotyczy instalatora. W katalogu z oboma plikami wykonaj `sha256sum -c "ProxmoxNUTControl 1.0.2.tar.gz.sha256"`. Przy rozbieżności przerwij instalację.
 Przenieś archiwum na węzeł i rozpakuj w pustym katalogu przez
-`tar -xzf /root/ProxmoxNUTControl-1.0.2.tar.gz --strip-components=1`. Skrypt korzysta z lokalnych
+`tar -xzf "/root/ProxmoxNUTControl 1.0.2.tar.gz" --strip-components=1`. Skrypt korzysta z lokalnych
 plików i repozytoriów APT. Na PVE nie potrzeba Git, konta ani tokenu GitHub.
 Przed instalacją ogranicz port panelu w zaporze do stacji administratora.
 Poniższy przykład wymaga podmiany IP hosta, portu HTTPS i sieci administratora.
@@ -107,6 +107,19 @@ W zakładce **Diagnostyka** sprawdzisz datę wygaśnięcia w UTC, pozostałe dni
 **Kopia i odzyskiwanie.** Po konfiguracji UPS wybierz w Diagnostyce „Utwórz kopię lokalną”. Obok kopii ustawień UPS powstaje osobny plik `/etc/pnc/tls.backup` z certyfikatem, kluczem i informacją o sposobie odnawiania. Jest czytelny wyłącznie dla roota (0600). Klucz roboczy ma uprawnienia 0640, root:pnc. Chroń kopie poza hostem szyfrowaniem. Wykonaj nową kopię po zmianie certyfikatu. Kopie z 1.0.1 nie zawierają tego pliku.
 
 Przywrócenie ustawień UPS w panelu pozostawia aktualne HTTPS bez zmian. Aby osobno odzyskać HTTPS, przywróć w razie potrzeby `tls.backup` do `/etc/pnc` jako root z trybem 0600 i uruchom `./manage.sh restore-tls`. Polecenie wymaga poprawnego `lan.env` oraz ważnej pary dla bieżącego IP. Zachowuje bieżący port i listę dostępu, przywraca rodzaj certyfikatu oraz włącza timer. Po utracie instalacji odtwórz jednostki z instalatora, zanim przywrócisz parę. Przy deinstalacji usuwane są także timer, usługa, certyfikat, klucz i lokalna kopia TLS.
+
+### Odtworzenie po czystej instalacji
+
+1. Przed usunięciem wybierz Diagnostyka → Utwórz kopię lokalną. Przenieś `/var/lib/pnc/backup.json` i `/etc/pnc/tls.backup` do zaszyfrowanego magazynu poza hostem. Zawierają hasła lub klucz prywatny.
+2. Zainstaluj program ponownie z tym samym IP. Ustaw hasło panelu. Przy działającym zasilaniu sieciowym i podłączonych UPS-ach skopiuj oba pliki do `/root` i wykonaj poniższe polecenia z katalogu instalatora.
+
+```bash
+install -m 600 /root/backup.json /var/lib/pnc/backup.json
+install -m 600 /root/tls.backup /etc/pnc/tls.backup
+./manage.sh restore-tls
+```
+
+3. Porównaj odcisk. Zaloguj się, otwórz Diagnostykę i przywróć ustawienia. Sprawdź przypisania, OL, progi i timer. Przy innym IP lub wygasłym certyfikacie pomiń dwa ostatnie polecenia i użyj nowego certyfikatu.
 
 ### Własny certyfikat
 
@@ -236,7 +249,7 @@ Tylko dla czystej instalacji wykonanej przez ten instalator, z zapisem własnoś
 ./manage.sh uninstall --disable-protection --purge-nut
 ```
 
-Wybierz tę opcję od razu zamiast zwykłej deinstalacji. Skrypt sprawdza własność, nieznane pliki i próbę dpkg, usuwa maskę nut-monitor i zarządzane usługi. Usuwa nut-server i nut-client oraz zarządzany nut-snmp bez autoremove. Pozostawia biblioteki i narzędzia systemowe. Kończy kontrolą czystej instalacji. Usuń zapisany wyjątek witryny i ewentualne zaufanie do starego lokalnego CA. Brak zapisu własności w starszej instalacji blokuje automatyczne czyszczenie pakietów.
+Wybierz tę opcję od razu zamiast zwykłej deinstalacji. Skrypt sprawdza własność, nieznane pliki i próbę dpkg, usuwa maskę nut-monitor i zarządzane usługi. Usuwa nut-server i nut-client oraz zarządzany nut-snmp oraz zbędne zależności zarejestrowane przy instalacji od 1.0.2. Skrypt symuluje autoremove na kopii ustawień APT. Zachowuje pakiety spoza rejestru, potrzebne innym pakietom, sudo, OpenSSL i pakiety PVE. APT nie wykrywa zależności ręcznie wdrożonych skryptów. Przed usunięciem sprawdź, czy inne lokalne aplikacje korzystają z Gunicorn lub Flask. Kończy kontrolą czystej instalacji. Usuń zapisany wyjątek witryny i ewentualne zaufanie do starego lokalnego CA. Brak zapisu własności w starszej instalacji blokuje automatyczne czyszczenie pakietów.
 
 ## Testy
 

@@ -36,10 +36,25 @@ cmd=${0##*/}
 echo "$cmd $1" >> "$ROOT/ops"
 case $cmd in
  pveversion) echo pve-manager/9.1 ;;
- apt-get) if [[ $1 == --no-remove && -f $ROOT/stop-apt ]]; then exit 1; fi ;;
+ apt-get)
+   if [[ $1 == --no-remove && -f $ROOT/stop-apt ]]; then exit 1; fi
+   if [[ $1 == --no-remove && -f $ROOT/packages ]]; then touch "$ROOT/installed"; fi
+   if [[ $1 == -s && -f $ROOT/packages ]]; then
+     if [[ $2 == --no-remove ]]; then
+       echo 'Inst gunicorn (1)'
+       echo 'Inst python3-flask [1] (2)'
+       echo 'Inst libunused (1)'
+       echo 'Inst libshared (1)'
+     else
+       for pkg in gunicorn python3-flask libunused unrelated; do echo "Remv $pkg [1]"; done
+     fi
+   fi ;;
+ apt-mark) [[ $1 == -f="$ROOT"/var/lib/pnc/apt.* ]] ;;
  runuser) if [[ -f $ROOT/stop-ready ]]; then exit 1; fi ;;
  dpkg) echo "$*" >> "$ROOT/dpkg-args"; if [[ -e $ROOT/dependency ]]; then exit 1; fi ;;
- dpkg-query|getent|pgrep) exit 1 ;;
+ dpkg-query)
+   if [[ -f $ROOT/installed && ${*: -1} =~ ^(gunicorn|libunused|libshared)$ ]]; then echo installed; else exit 1; fi ;;
+ getent|pgrep) exit 1 ;;
  systemctl)
    if [[ $1 == show ]]; then echo not-found; fi
    if [[ $1 == restart && -f $ROOT/fault ]]; then rm "$ROOT/fault"; exit 1; fi
@@ -63,7 +78,7 @@ esac
         stub.chmod(0o700)
         for (
             cmd
-        ) in "pveversion systemctl dpkg apt-get runuser useradd userdel visudo install chown python3 ss dpkg-query getent pgrep upsdrvsvcctl".split():
+        ) in "pveversion systemctl dpkg apt-get apt-mark runuser useradd userdel visudo install chown python3 ss dpkg-query getent pgrep upsdrvsvcctl".split():
             (r / "bin" / cmd).symlink_to(stub)
         script = Path("manage.sh").read_text().replace("$EUID == 0", "$EUID != 0")
         script = script.replace("/usr/sbin:/usr/bin:/sbin:/bin", str(r / "bin"))
@@ -140,8 +155,13 @@ esac
         self.assertIn("lan.py recover", (units / "pnc-web.service").read_text())
         self.invoke("renew-tls")
         self.invoke("restore-tls")
+        (folder / ".tls-abcdefgh").touch()
+        stage = folder / ".pnc-stage-abcdefgh"
+        stage.mkdir()
+        (stage / "server.key").touch()
         self.invoke("uninstall", "--disable-protection", "--purge-nut")
         self.assertFalse(folder.exists())
+        self.assertFalse((self.root / "run/pnc-manage.lock").exists())
         self.assertFalse(list(units.glob("pnc-tls.*")))
 
     def test_lifecycle(self):
@@ -200,6 +220,16 @@ esac
             (self.root / "dpkg-args").read_text().splitlines()[-1],
             "--purge nut-server nut-client",
         )
+
+    def test_selective_dependencies(self):
+        (self.root / "packages").touch()
+        self.install()
+        self.invoke("uninstall", "--disable-protection", "--purge-nut")
+        self.assertEqual(
+            (self.root / "dpkg-args").read_text().splitlines()[-1],
+            "--purge nut-server nut-client nut-snmp gunicorn libunused",
+        )
+        self.assertFalse((self.root / "var/lib/pnc").exists())
 
     def test_purge_reinstall(self):
         self.install()

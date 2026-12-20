@@ -19,10 +19,10 @@ Use the upgrade procedure for an existing ProxmoxNUTControl deployment.
 
 ## Clean installation
 
-Use a clean node with active pve-guests, working Debian and PVE package sources, a fixed private IPv4 address and no other UPS shutdown manager. Inspect package changes before installation. Obtain the supplied ProxmoxNUTControl-1.0.2.tar.gz and its .sha256 file. The checksum applies only to the attached installer. Verify it using `sha256sum -c ProxmoxNUTControl-1.0.2.tar.gz.sha256` alongside the checksum file. Stop on any mismatch. Extract to an empty root-controlled directory on the host. Run as root. Substitute the archive path, host IP, HTTPS port and administrator workstation CIDR.
+Use a clean node with active pve-guests, working Debian and PVE package sources, a fixed private IPv4 address and no other UPS shutdown manager. Inspect package changes before installation. Obtain `ProxmoxNUTControl 1.0.2.tar.gz` and `ProxmoxNUTControl 1.0.2.tar.gz.sha256`. The checksum applies only to the attached installer. Verify it using `sha256sum -c "ProxmoxNUTControl 1.0.2.tar.gz.sha256"` alongside the checksum file. Stop on any mismatch. Extract to an empty root-controlled directory on the host. Run as root. Substitute the archive path, host IP, HTTPS port and administrator workstation CIDR.
 
 ```bash
-tar -xzf /root/ProxmoxNUTControl-1.0.2.tar.gz --strip-components=1
+tar -xzf "/root/ProxmoxNUTControl 1.0.2.tar.gz" --strip-components=1
 ./manage.sh check
 apt-get -s install nut-server nut-client nut-snmp python3-flask gunicorn sudo openssl
 ./manage.sh install --clean-host 192.168.10.20 8443 192.168.10.50/32
@@ -63,6 +63,19 @@ Restoring UPS settings in the panel leaves HTTPS intact. To recover HTTPS separa
 
 Sessions persist in the same normal browser profile at the same origin. Log out on shared systems. Clearing site data or ending private browsing removes access from that profile. `./manage.sh password` changes the administrator password and invalidates all previous sessions. Six failed attempts within a minute trigger login throttling.
 
+### Recovery after a clean installation
+
+1. Before removal select Diagnostics → Create local backup. Save `/var/lib/pnc/backup.json` and `/etc/pnc/tls.backup` in encrypted storage off the host. These contain passwords or a private key.
+2. Reinstall with the same IP and set a panel password. With mains power available and the UPS devices connected, copy both files into `/root` and run these commands from the installer directory.
+
+```bash
+install -m 600 /root/backup.json /var/lib/pnc/backup.json
+install -m 600 /root/tls.backup /etc/pnc/tls.backup
+./manage.sh restore-tls
+```
+
+3. Verify the fingerprint. Sign in, open Diagnostics and restore settings. Check assignments, OL, thresholds and the timer. If the IP changed or the old certificate expired, skip the last two commands and use the new certificate.
+
 ## Configure and verify
 
 1. In the wizard, assign a unique UPS name beginning with a letter. Select one source per UPS. Add further sources under **UPS**. Leave protection off until readings and group assignments are verified.
@@ -100,6 +113,6 @@ Compare fingerprints, UPS IDs, assignments, readings and thresholds. Verify pnc-
 Arrange replacement protection, move clients away, verify mains and connectivity for every UPS, and save required backups off-host. Choose **one** removal path from the matching installer directory as root.
 
 - Application only, `./manage.sh uninstall --disable-protection`. Removes the panel, guard, credentials and application services. Retains NUT, the nut-monitor mask and private configuration data. Multi-UPS falls back to loopback. A single UPS can remain exposed on its configured LAN address without aliases. Clean installation will detect these remnants.
-- Full removal, `./manage.sh uninstall --disable-protection --purge-nut`. Choose this directly if a clean reinstall is required. It deletes local configuration, backups, application events, sessions and managed certificates. It removes the managed mask, nut-server, nut-client and nut-snmp only when owned by the application. It checks package ownership, unexpected files and dpkg dependencies. It does not run autoremove.
+- Full removal, `./manage.sh uninstall --disable-protection --purge-nut`. Choose this directly if a clean reinstall is required. It deletes local configuration, backups, application events, sessions and managed certificates. It removes the managed mask, nut-server, nut-client and nut-snmp only when owned by the application. It checks package ownership, unexpected files and dpkg dependencies. It simulates autoremove using a copy of APT settings. It also removes unused dependencies recorded during installation starting with 1.0.2. It preserves untracked and shared packages, sudo, OpenSSL and PVE packages. Check whether manually deployed software relies on Gunicorn or Flask before removal. APT cannot detect such dependencies.
 
 After full removal verify `./manage.sh check`, remove obsolete firewall rules and clear the old Firefox exception. Stop and inspect any ownership or dependency conflict before retrying.

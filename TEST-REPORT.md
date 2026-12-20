@@ -6,7 +6,7 @@ Krzysztof Wojciechowski · [MIT](LICENSE) · gałąź `release-1.0.2`. Bazą jes
 
 | Próba | Wynik | Szczegóły |
 |---|---|---|
-| Python unittest | 121/121 OK | 108 dotychczasowych i 13 dodatkowych przypadków |
+| Python unittest | 122/122 OK | 108 dotychczasowych i 14 dodatkowych przypadków |
 | TLS i instalator | OK | 16 testów test_tls.py oraz cykl życia nowych jednostek i plików w test_manage.py. PVE, APT i sterowanie usługami zastąpiono atrapami |
 | Firefox 153.5.1 | 5/5 scenariuszy regresji OK | HTTPS, kreator, trwałe logowanie, przeładowanie Gunicorn, wylogowanie, PL/EN, motywy, zegar, 390 i 1280 px, 22 wiersze, przypisania UPS, formularze RS-232, SNMPv3 i NIS |
 | Firefox 153.5.1 i Chromium 156.0.8078.79 | 2/2 OK | Nowy certyfikat samopodpisany na prywatnym IP, ostrzeżenie przeglądarki, wyjątek dla witryny, logowanie i Diagnostyka PL/EN. Bez importowania CA i bez globalnego pomijania błędów TLS |
@@ -20,9 +20,11 @@ Krzysztof Wojciechowski · [MIT](LICENSE) · gałąź `release-1.0.2`. Bazą jes
 
 - W katalogu tymczasowym wykonano instalator z tagu v1.0.1, aktualizację do 1.0.2, pełną deinstalację i ponowne check. Zachowano zawartość plików HTTPS i przykładowej konfiguracji, zainstalowano timer, po usunięciu sprawdzono brak katalogów aplikacji i konfiguracji. Polecenia systemowe i preflight były symulowane. Oddzielna próba z rzeczywistą parą OpenSSL wygenerowaną przez lan.py z v1.0.1 potwierdziła rozpoznanie i brak rotacji ważnej pary.
 - Sprawdzono zachowanie czasu ostatniego odnowienia po zmianie portu, błędzie, rollbacku oraz odzyskaniu kopii. Firefox i Chromium wyświetliły obie nowe pozycje diagnostyczne po polsku i angielsku.
-- Pełna deinstalacja obejmuje tylko pakiety NUT z potwierdzoną własnością. Wspólne narzędzia i biblioteki systemowe, dzienniki systemowe i zewnętrzne kopie pozostają. Nie uruchamia się globalnego autoremove.
+- Pełna deinstalacja usuwa zarządzane pakiety NUT. Dla nowych instalacji porównuje plan instalacji z wynikiem dpkg-query i ogranicza dodatkowe usuwanie do zarejestrowanych pakietów zbędnych według APT. Test skryptu z atrapami potwierdził pominięcie aktualizowanego pakietu, współdzielonej biblioteki i obcego pakietu. Sprawdzono usunięcie tymczasowych plików TLS i blokady oraz ponowną instalację.
+- Rzeczywiste apt-mark i apt-get w trybie symulacji ze sztuczną bazą ośmiu pakietów wskazały nieużywaną bibliotekę i zachowały bibliotekę wymaganą przez inny pakiet. Nie usuwano pakietów systemu. Nie wykonuje się globalnego autoremove. APT nie wykrywa programów spoza bazy pakietów. Przy aktualizacji z 1.0.1 wcześniejsze zależności bez ewidencji pozostają.
+- Ponownie wykonano testy Pythona, integracje NUT, scenariusze przeglądarek, ShellCheck i testy statusów. Próby z parą z tagu 1.0.1 i sprawdzenie jednostek pochodzą z poprzedniego etapu prac nad 1.0.2.
 
-**English summary.** All 121 Python tests passed, including 16 HTTPS tests. Real OpenSSL and HTTPS, Firefox and Chromium with site exceptions, and real NUT processes with simulated sources were exercised. The upgrade from the tagged installer, purge, service operations and timer state used an isolated test harness. No real PVE install, reboot or hardware shutdown was performed for 1.0.2. At deployment verify the fingerprint, Diagnostics and the next timer run.
+**English summary.** All 122 Python tests passed, including 16 HTTPS tests. Real OpenSSL and HTTPS, Firefox and Chromium with site exceptions, and real NUT processes with simulated sources were exercised. The upgrade from the tagged installer, purge, service operations and timer state used an isolated test harness. No real PVE install, reboot or hardware shutdown was performed for 1.0.2. At deployment verify the fingerprint, Diagnostics and the next timer run.
 
 ## Próby odnowienia i odzyskiwania
 

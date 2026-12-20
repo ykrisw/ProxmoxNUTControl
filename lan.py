@@ -151,7 +151,7 @@ def configure(address, port, clients, *args):
     pair = options(address, args)
     previous = settings() if (ROOT / "lan.env").exists() else {}
     custom = bool(previous) and not managed(previous)
-    with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+    with tempfile.TemporaryDirectory(dir=ROOT, prefix=".pnc-stage-") as tmp:
         d = Path(tmp)
         files = ["lan.env"]
         if pair:

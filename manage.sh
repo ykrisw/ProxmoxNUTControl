@@ -123,12 +123,59 @@ rollback(){
   systemctl restart pnc-guard pnc-web
   exit 1
 }
+# Record only new packages, excluding upgrades and residual configurations.
+install_packages(){
+  local plan op pkg version rest status rc=0
+  local -a candidates=()
+  plan=$(LC_ALL=C apt-get -s --no-remove install "$@")
+  while read -r op pkg version rest; do
+    [[ $op == Inst && $version == "("* && $pkg =~ ^[a-z0-9][a-z0-9.+:-]+$ ]] || continue
+    status=$(dpkg-query -W -f='${db:Status-Status}' "$pkg" 2>/dev/null || true)
+    if [[ -z $status || $status == not-installed ]]; then
+      candidates+=("$pkg")
+    fi
+  done <<< "$plan"
+  apt-get --no-remove install -y "$@" || rc=$?
+  for pkg in "${candidates[@]}"; do
+    if [[ $(dpkg-query -W -f='${db:Status-Status}' "$pkg" 2>/dev/null || true) == installed ]]; then
+      echo "$pkg" >> "$state/new-packages"
+    fi
+  done
+  return "$rc"
+}
+# Simulate removal using a private copy of APT's automatic flags. Never run
+# a global autoremove or change package selection on the host.
+unused_packages(){
+  local flags plan op pkg rest
+  local -A added=()
+  local -a roots=("${packages[@]}")
+  [[ -s $state/new-packages ]] || return 0
+  while read -r pkg; do
+    [[ $pkg =~ ^[a-z0-9][a-z0-9.+:-]+$ ]] || continue
+    added[$pkg]=1
+  done < "$state/new-packages"
+  for pkg in gunicorn python3-flask; do
+    if [[ -n ${added[$pkg]:-} ]]; then roots+=("$pkg"); fi
+  done
+  flags=$(mktemp "$state/apt.XXXXXX")
+  if [[ -f /var/lib/apt/extended_states ]]; then cp /var/lib/apt/extended_states "$flags"; fi
+  apt-mark -f="$flags" auto "${roots[@]}" >/dev/null
+  plan=$(LC_ALL=C apt-get -s -o "Dir::State::extended_states=$flags" autoremove)
+  rm -f "$flags"
+  while read -r op pkg rest; do
+    [[ $op == Remv && $pkg =~ ^[a-z0-9][a-z0-9.+:-]+$ ]] || continue
+    case ${pkg%%:*} in
+      nut-server|nut-client|nut-snmp|sudo|openssl|pve-*|proxmox-*) continue ;;
+    esac
+    if [[ -n ${added[$pkg]:-} ]]; then packages+=("$pkg"); fi
+  done <<< "$plan"
+}
 # Only installations which recorded ownership before the first configuration
-# may purge. Never pass package names read from disk to dpkg.
+# may purge. Never pass package names read from disk directly to dpkg.
 install_snmp(){
   if [[ $(dpkg-query -W -f='${db:Status-Status}' nut-snmp 2>/dev/null || true) != installed ]]; then
     touch "$state/managed-snmp"
-    apt-get --no-remove install -y nut-snmp
+    install_packages nut-snmp
   fi
 }
 packages=(nut-server nut-client)
@@ -145,6 +192,7 @@ purge_check(){
       *) fail "Preserve unmanaged file before purge: $path" ;;
     esac
   done
+  unused_packages
   dpkg --no-act --purge "${packages[@]}"
 }
 purge_nut(){
@@ -167,8 +215,8 @@ purge_nut(){
     rmdir /etc/nut
   fi
 }
-case ${1:-} in
- check|install)
+check_install(){
+  local path
   platform
   if [[ -f $state/installing || -f $state/owned ]]; then
     resume_check
@@ -179,6 +227,10 @@ case ${1:-} in
     done
     if getent passwd pnc >/dev/null || getent group pnc >/dev/null; then fail 'Account conflict'; fi
   fi
+}
+case ${1:-} in
+ check|install)
+  check_install
   if [[ $1 == check ]]; then echo 'No conflict detected'; exit 0; fi
   [[ ${2:-} == --clean-host ]] || fail 'Confirm with --clean-host'
   [[ $# -ge 5 ]] || fail 'Usage: install --clean-host HOST_IP HTTPS_PORT ADMIN_CIDR'
@@ -195,7 +247,7 @@ case ${1:-} in
   else
     touch "$state/installing"
   fi
-  apt-get --no-remove install -y nut-server nut-client python3-flask gunicorn sudo openssl
+  install_packages nut-server nut-client python3-flask gunicorn sudo openssl
   install_snmp
   command -v upsdrvsvcctl >/dev/null || fail 'NUT 2.8 required'
   systemctl mask --now nut-monitor.service
@@ -304,6 +356,12 @@ case ${1:-} in
       rm -f "$units/$network" "$units/$driver" "$rule" "$units"/pnc-{web,guard,recover,repair,link,tls}.service "$units/pnc-tls.timer" "$admin" "$state/owned"
       rmdir "$units/nut-driver@.service.d" "$units/nut-server.service.d" 2>/dev/null || true
       rm -f /etc/pnc/{server.crt,server.key,lan.env,ca.crt,tls.pending,tls.backup,tls.error}
+      rm -f "$rule.tmp" /etc/pnc/.tls-????????
+      for path in /etc/pnc/.pnc-stage-????????; do
+        [[ -d $path && ! -L $path ]] || continue
+        rm -f "$path"/{server.crt,server.key,lan.env}
+        rmdir "$path"
+      done
       rmdir /etc/pnc
       rm -rf "$base"
       userdel pnc
@@ -311,8 +369,9 @@ case ${1:-} in
       if [[ ${3:-} == --purge-nut ]]; then
         rm -rf "$state"
         systemctl reset-failed nut-server.service nut-monitor.service nut-driver-enumerator.service 2>/dev/null || true
-        exec 9>&-
-        /bin/bash ./manage.sh check || fail 'Purge finished but clean install check failed'
+        check_install
+        echo 'No conflict detected'
+        rm -f /run/pnc-manage.lock
       else
         echo 'Protection removed. NUT, its monitor mask and private configuration backups retained.'
       fi

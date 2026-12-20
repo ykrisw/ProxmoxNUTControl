@@ -129,7 +129,7 @@ esac
         self.install()
         units = self.root / "etc/systemd/system"
         folder = self.root / "etc/pnc"
-        for file in ("server.crt", "server.key", "tls.backup"):
+        for file in ("server.crt", "server.key", "tls.backup", "tls.error"):
             (folder / file).write_text("original")
         self.invoke("update")
         self.assertEqual((folder / "server.crt").read_text(), "original")

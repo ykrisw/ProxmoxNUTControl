@@ -173,12 +173,16 @@ def configure(address, port, clients, *args):
                 clients,
                 "custom" if custom else "generated",
                 d if (d / "server.crt").exists() else ROOT,
+                (int(time.time()) if args == ("--renew",) else
+                 previous.get("PNC_RENEWED") if len(files) == 1 else None),
             )
         )
         for name in files:
             subprocess.run(
                 ["install", "-g", "pnc", "-m640", d / name, ROOT / name], check=True
             )
+        if "server.crt" in files:
+            (ROOT / "tls.error").unlink(missing_ok=True)
 
 
 def probe():
@@ -272,9 +276,15 @@ def diagnostics():
     result = {"expires": None, "renewal": "unknown"}
     try:
         result["expires"] = expiry()
-        if not managed(settings()):
+        cfg = settings()
+        if not managed(cfg):
             result["renewal"] = "manual"
         else:
+            if cfg.get("PNC_RENEWED"):
+                result["renewed"] = int(cfg["PNC_RENEWED"])
+            error = ROOT / "tls.error"
+            if error.exists():
+                result["failed_at"] = int(error.stat().st_mtime)
             status = subprocess.check_output(
                 ["systemctl", "show", "pnc-tls.timer", "-p", "ActiveState", "--value"],
                 text=True,
@@ -382,6 +392,19 @@ def wait_web():
 
 
 def rotate(restore=False, force=False):
+    try:
+        changed = _rotate(restore, force)
+    except Exception as exc:
+        print("HTTPS operation failed:", type(exc).__name__, file=sys.stderr)
+        if not restore:
+            replace_file(ROOT / "tls.error", b"Renewal failed")
+        raise
+    if changed:
+        (ROOT / "tls.error").unlink(missing_ok=True)
+        print("HTTPS certificate restored" if restore else "HTTPS certificate renewed")
+
+
+def _rotate(restore, force):
     if recover():
         restart_web()
     cfg = settings()
@@ -409,7 +432,10 @@ def rotate(restore=False, force=False):
         else:
             identity(stage, address)
         verify_pair(stage / "server.crt", stage / "server.key", address)
-        (stage / "lan.env").write_text(environment(address, port, clients, kind, stage))
+        renewed = saved.get("PNC_RENEWED") if restore else int(time.time())
+        (stage / "lan.env").write_text(
+            environment(address, port, clients, kind, stage, renewed)
+        )
         snapshot("tls.pending")
         try:
             for k in FILES:
@@ -419,15 +445,18 @@ def rotate(restore=False, force=False):
             (ROOT / "tls.pending").unlink()
         except Exception:
             recover()
+            print("Previous HTTPS files restored", file=sys.stderr)
             restart_web()
             raise
         sync_dir()
+        return True
 
 
-def environment(address, port, clients, kind, folder):
+def environment(address, port, clients, kind, folder, renewed=None):
     return (
         f"PNC_IP={address}\nPNC_PORT={port}\nPNC_CLIENTS={clients}\nPNC_TLS={kind}\n"
         f"PNC_CERT_SHA256={cert_digest(folder)}\n"
+        + (f"PNC_RENEWED={int(renewed)}\n" if renewed else "")
     )
 
 

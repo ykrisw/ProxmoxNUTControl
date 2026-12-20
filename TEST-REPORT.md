@@ -6,8 +6,8 @@ Krzysztof Wojciechowski · [MIT](LICENSE) · gałąź `release-1.0.2`. Bazą jes
 
 | Próba | Wynik | Szczegóły |
 |---|---|---|
-| Python unittest | 120/120 OK | 108 dotychczasowych i 12 dodatkowych przypadków. Czas 18,174 s z rozpakowanego archiwum kodu |
-| TLS i instalator | OK | 15 testów test_tls.py oraz cykl życia nowych jednostek i plików w test_manage.py. PVE, APT i sterowanie usługami zastąpiono atrapami |
+| Python unittest | 121/121 OK | 108 dotychczasowych i 13 dodatkowych przypadków |
+| TLS i instalator | OK | 16 testów test_tls.py oraz cykl życia nowych jednostek i plików w test_manage.py. PVE, APT i sterowanie usługami zastąpiono atrapami |
 | Firefox 153.5.1 | 5/5 scenariuszy regresji OK | HTTPS, kreator, trwałe logowanie, przeładowanie Gunicorn, wylogowanie, PL/EN, motywy, zegar, 390 i 1280 px, 22 wiersze, przypisania UPS, formularze RS-232, SNMPv3 i NIS |
 | Firefox 153.5.1 i Chromium 156.0.8078.79 | 2/2 OK | Nowy certyfikat samopodpisany na prywatnym IP, ostrzeżenie przeglądarki, wyjątek dla witryny, logowanie i Diagnostyka PL/EN. Bez importowania CA i bez globalnego pomijania błędów TLS |
 | Symulator | OK | Gunicorn z certyfikatem dla 127.0.0.1 przyjął HTTPS i odrzucił HTTP. W tymczasowej kopii użyto wolnego portu 18099, bo 8099 był zajęty |
@@ -15,6 +15,14 @@ Krzysztof Wojciechowski · [MIT](LICENSE) · gałąź `release-1.0.2`. Bazą jes
 | NUT 2.8.1 · test-nut.sh | PASS | 21 równoczesnych klientów, konta secondary, krótkie odpytywanie, QNAP VAR-NOT-SUPPORTED, odmowa INSTCMD, utrata i odzyskanie komunikacji |
 | Ochrona i obsługa urządzeń | OK w symulacji | OB, OL, LB, progi, liczniki, utrata odczytów, restart, odwołanie decyzji, FSD, blokady i rollback. Bez wyłączania hosta |
 | Kontrole statyczne | OK | Node, test_status.js, ShellCheck, git diff --check. systemd-analyze calendar daily oraz verify w trybie użytkownika dla panelu, usługi i timera z lokalną ścieżką do Gunicorn |
+
+## Dodatkowa kontrola przed publikacją
+
+- W katalogu tymczasowym wykonano instalator z tagu v1.0.1, aktualizację do 1.0.2, pełną deinstalację i ponowne check. Zachowano zawartość plików HTTPS i przykładowej konfiguracji, zainstalowano timer, po usunięciu sprawdzono brak katalogów aplikacji i konfiguracji. Polecenia systemowe i preflight były symulowane. Oddzielna próba z rzeczywistą parą OpenSSL wygenerowaną przez lan.py z v1.0.1 potwierdziła rozpoznanie i brak rotacji ważnej pary.
+- Sprawdzono zachowanie czasu ostatniego odnowienia po zmianie portu, błędzie, rollbacku oraz odzyskaniu kopii. Firefox i Chromium wyświetliły obie nowe pozycje diagnostyczne po polsku i angielsku.
+- Pełna deinstalacja obejmuje tylko pakiety NUT z potwierdzoną własnością. Wspólne narzędzia i biblioteki systemowe, dzienniki systemowe i zewnętrzne kopie pozostają. Nie uruchamia się globalnego autoremove.
+
+**English summary.** All 121 Python tests passed, including 16 HTTPS tests. Real OpenSSL and HTTPS, Firefox and Chromium with site exceptions, and real NUT processes with simulated sources were exercised. The upgrade from the tagged installer, purge, service operations and timer state used an isolated test harness. No real PVE install, reboot or hardware shutdown was performed for 1.0.2. At deployment verify the fingerprint, Diagnostics and the next timer run.
 
 ## Próby odnowienia i odzyskiwania
 

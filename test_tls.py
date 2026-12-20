@@ -251,6 +251,27 @@ class HTTPSIdentity(unittest.TestCase):
         self.assertEqual(lan.settings()["PNC_PORT"], "9443")
         self.assertEqual(lan.settings()["PNC_CLIENTS"], "10.0.0.3/32")
 
+    def test_renewal_history(self):
+        self.set_group()
+        with patch("lan.restart_web"), patch("lan.wait_web"):
+            lan.rotate(force=True)
+            renewed = int(lan.settings()["PNC_RENEWED"])
+            lan.backup()
+            lan.configure("10.0.0.1", "9443", "10.0.0.3/32")
+            self.assertEqual(int(lan.settings()["PNC_RENEWED"]), renewed)
+            with patch("lan.wait_web", side_effect=OSError("secret")), self.assertRaises(OSError):
+                lan.rotate(force=True)
+            with patch("lan.expiry", return_value=0), patch(
+                "lan.subprocess.check_output", side_effect=["active", "success"]
+            ):
+                info = lan.diagnostics()
+                self.assertEqual(info["renewed"], renewed)
+                self.assertGreater(info["failed_at"], 0)
+                self.assertNotIn("secret", str(info))
+            lan.rotate(restore=True)
+            self.assertEqual(int(lan.settings()["PNC_RENEWED"]), renewed)
+            self.assertFalse((self.root / "tls.error").exists())
+
     def test_diagnostics(self):
         for remaining, active, last, expected in [
             (31, "active", "success", "active"),

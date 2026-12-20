@@ -303,7 +303,7 @@ case ${1:-} in
       if [[ -f $units/pnc-recover.service ]]; then systemctl disable pnc-recover; fi
       rm -f "$units/$network" "$units/$driver" "$rule" "$units"/pnc-{web,guard,recover,repair,link,tls}.service "$units/pnc-tls.timer" "$admin" "$state/owned"
       rmdir "$units/nut-driver@.service.d" "$units/nut-server.service.d" 2>/dev/null || true
-      rm -f /etc/pnc/{server.crt,server.key,lan.env,ca.crt,tls.pending,tls.backup}
+      rm -f /etc/pnc/{server.crt,server.key,lan.env,ca.crt,tls.pending,tls.backup,tls.error}
       rmdir /etc/pnc
       rm -rf "$base"
       userdel pnc

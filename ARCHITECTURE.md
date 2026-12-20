@@ -38,6 +38,6 @@ Opisy kodów powstają w przeglądarce według [dokumentacji NUT](https://github
 
 ## HTTPS
 
-Timer pnc-tls.timer uruchamia lan.py daily jako zadanie jednorazowe z blokadą /run/pnc-manage.lock wspólną z instalatorem i kopią TLS. Dla par generowanych lokalnie lan.env zawiera znacznik pochodzenia i skrót certyfikatu. W starszych instalacjach bez skrótu sprawdzane są znacznik, nazwa wystawcy i podmiotu oraz liczba certyfikatów. Certyfikaty własne pozostają pod kontrolą administratora.
+Timer pnc-tls.timer uruchamia lan.py daily jako zadanie jednorazowe z blokadą /run/pnc-manage.lock wspólną z instalatorem i kopią TLS. Dla par generowanych lokalnie lan.env zawiera znacznik pochodzenia i skrót certyfikatu. Po odnowieniu pole PNC_RENEWED zapisuje czas UTC w sekundach Unix w tej samej transakcji i kopii. Plik tls.error zawiera stały tekst, a jego czas modyfikacji wskazuje ostatni błąd. W starszych instalacjach bez skrótu sprawdzane są znacznik, nazwa wystawcy i podmiotu oraz liczba certyfikatów. Certyfikaty własne pozostają pod kontrolą administratora.
 
 Przed zmianą plików zapisywany jest prywatny dziennik transakcji /etc/pnc/tls.pending. Wymiana każdego pliku używa os.replace oraz fsync. Po restarcie panelu test HTTPS wymaga właściwego IP, dokładnej zgodności certyfikatu i odpowiedzi aplikacji. Do czasu zatwierdzenia poprzednie pliki pozostają dostępne do cofnięcia operacji. ExecStartPre panelu odzyskuje przerwaną transakcję, jeśli blokady nie trzyma bieżąca operacja. Dane pary nie są przesyłane do przeglądarki w odpowiedzi API.

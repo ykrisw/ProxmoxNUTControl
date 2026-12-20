@@ -95,7 +95,7 @@ Instalator domyślnie tworzy samopodpisany certyfikat serwera dla IP panelu, wa�
 
 ### Automatyczne odnawianie i odzyskiwanie HTTPS
 
-W zakładce **Diagnostyka** sprawdzisz datę wygaśnięcia w UTC oraz stan automatycznego odnawiania. Domyślnie nie musisz nic konfigurować. Prawidłowy czas systemowy jest wymagany.
+W zakładce **Diagnostyka** sprawdzisz datę wygaśnięcia w UTC, pozostałe dni i godziny (d HH:MM:SS), stan automatycznego odnawiania oraz datę ostatniego odnowienia bieżącego certyfikatu. „Brak danych” jest normalne przed pierwszym odnowieniem. Po błędzie sprawdź czas próby i dziennik usługi. Udana wymiana usuwa ostrzeżenie zapisane przez aplikację. Wynik zadania systemd może się zmienić dopiero po kolejnej kontroli. Domyślnie nie musisz nic konfigurować. Prawidłowy czas systemowy jest wymagany.
 
 - Timer `pnc-tls.timer` zleca kontrolę codziennie o północy według czasu hosta. Systemd nadrabia pominięty termin po uruchomieniu. Przy pozostałych 30 dniach lub mniej, również po wygaśnięciu, usługa generuje nową parę tylko dla certyfikatu zarządzanego przez aplikację. Zajęta blokada prac administracyjnych może przesunąć kontrolę do kolejnego cyklu.
 - Przed wymianą aplikacja sprawdza parę, adres IP, okres ważności i zastosowanie serwerowe. Następnie restartuje wyłącznie `pnc-web` i sprawdza odpowiedź HTTPS oraz zgodność przedstawionego certyfikatu. Przy błędzie przywraca stare pliki i ponawia uruchomienie panelu. Przywrócenie wygasłego certyfikatu nie przedłuża jego ważności.

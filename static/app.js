@@ -406,9 +406,14 @@ function diagnostics(s){
       unknown:'Stan niedostępny|Status unavailable'
     }
     const expiry=s.tls.expires?new Date(s.tls.expires*1000):null
-    const date=expiry?expiry.toISOString().slice(0,19).replace('T',' ')+' UTC':t(renewal.unknown)
+    const utc=d=>d.toISOString().slice(0,19).replace('T',' ')+' UTC'
+    const date=expiry?utc(expiry):t(renewal.unknown)
+    const seconds=expiry?Math.max(0,Math.floor(expiry/1000-Date.now()/1000)):0
     lines.unshift(t('Certyfikat HTTPS · ważny do |HTTPS certificate · expires ')+date+(expiry&&expiry<Date.now()?t(' (wygasł)| (expired)'):''),
-      t('Automatyczne odnawianie · |Automatic renewal · ')+t(renewal[s.tls.renewal]||renewal.unknown))
+      t('Pozostały czas ważności · |Validity remaining · ')+(expiry?Math.floor(seconds/86400)+' d '+duration(seconds%86400):t(renewal.unknown)),
+      t('Automatyczne odnawianie · |Automatic renewal · ')+t(renewal[s.tls.renewal]||renewal.unknown),
+      t('Ostatnie odnowienie · |Last renewal · ')+(s.tls.renewed?utc(new Date(s.tls.renewed*1000)):t('Brak danych|No record')))
+    if(s.tls.failed_at)lines.splice(4,0,t('Błąd odnowienia · |Renewal failed · ')+utc(new Date(s.tls.failed_at*1000))+t(' · sprawdź pnc-tls.service| · check pnc-tls.service'))
   }
   lines.push(t('Identyfikatory NUT: |NUT identifiers: ')+(s.aliases||[s.config.name]).join(', '))
   if(s.guard){

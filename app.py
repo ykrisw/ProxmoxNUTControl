@@ -94,7 +94,7 @@ def api(action):
             credential = password.read_text().strip() if isinstance(data, str) else ""
             if (
                 not isinstance(data, str)
-                or len(data) > 256
+                or not data or len(data) > 256
                 or not check_password_hash(credential, data)
             ):
                 abort(401)
@@ -161,7 +161,11 @@ if __name__ == "__main__" and sys.argv[1:] == ["password"]:
     from control import write
 
     password.parent.mkdir(mode=0o700, exist_ok=True)
-    p = getpass("Admin password (12+): ")
-    if not 12 <= len(p) <= 256 or p != getpass("Repeat: "):
-        sys.exit("Invalid password")
+    p = getpass("Hasło administratora / Admin password: ")
+    if not p:
+        sys.exit("Hasło nie może być puste. / Password cannot be empty.")
+    if len(p) > 256:
+        sys.exit("Maksymalnie 256 znaków. / Maximum 256 characters.")
+    if p != getpass("Powtórz / Repeat: "):
+        sys.exit("Hasła różnią się. / Passwords do not match.")
     write(password, generate_password_hash(p, method="pbkdf2:sha256:1000000"))

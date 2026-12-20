@@ -1,3 +1,9 @@
+# ProxmoxNUTControl 1.0.3
+
+W tej wersji wykonano regresję automatyczną poza PVE. Poniższa procedura to plan laboratoryjny i historia poprzednich wersji. Nie wykonuj prób zaniku zasilania na produkcji. Nie ma potrzeby powtarzania wcześniejszych testów fizycznych z powodu zmiany minimalnej długości hasła. [Wyniki i zakres](TEST-REPORT.md)
+
+Automated 1.0.3 regression ran outside PVE. The following lab procedure and historical results do not establish physical 1.0.3 coverage. No production outage drill is required for this password change.
+
 # Próba na osobnym węźle laboratoryjnym PVE 9
 
 1. Zapewnij lokalną konsolę, zasilanie awaryjne i brak produkcyjnych gości. Użyj samodzielnego węzła bez Corosync, uprzedniego NUT i innych mechanizmów sterowania UPS. Zapisz wyniki `pveversion -v`, `systemctl --failed`, `systemctl status pve-guests`, `ss -lnt`. Sprawdź źródła APT. Przejrzyj plan `apt-get -s install nut-server nut-client nut-snmp python3-flask gunicorn sudo openssl`. Nie kontynuuj, jeśli wystąpią kolizje z pakietami Proxmox.

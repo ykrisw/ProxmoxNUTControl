@@ -1,10 +1,14 @@
-# ProxmoxNUTControl 1.0.2
+# ProxmoxNUTControl 1.0.3
 
-**FINAL** · [v1.0.2](https://github.com/ykrisw/ProxmoxNUTControl/releases/tag/v1.0.2) · Author Krzysztof Wojciechowski · [MIT License](LICENSE)
+[Limits and recommendations](LIMITS.md) · Author Krzysztof Wojciechowski · [MIT License](LICENSE)
 
 [Polski](README.md) · [Test report](TEST-REPORT.md) · [Lab evidence](LAB-PVE9.md)
 
 Test on an isolated standalone Proxmox VE 9 lab host before deployment. Keep a local console and independent power protection available. No container, VM or public repository is required. Do not use on a cluster or existing third-party NUT installation. There is no import or migration of unmanaged NUT.
+
+## Administrator password
+
+Enter the same nonempty password twice during installation. Even one character is accepted. Spaces are significant. There are no complexity rules. The existing maximum is 256 characters. Short passwords are easy to guess. Use a long unique password and restrict access to the administrator workstation. Run `./manage.sh password` as root from the installer directory to change it and invalidate existing sessions. Upgrading does not require a password change.
 
 ## Production deployment on standalone Proxmox VE 9
 
@@ -22,14 +26,14 @@ Use the upgrade procedure for an existing ProxmoxNUTControl deployment.
 After downloading both files from GitHub, restore the spaces in their names. In the download directory run
 
 ```bash
-mv -n ProxmoxNUTControl.1.0.2.tar.gz "ProxmoxNUTControl 1.0.2.tar.gz"
-mv -n ProxmoxNUTControl.1.0.2.tar.gz.sha256 "ProxmoxNUTControl 1.0.2.tar.gz.sha256"
+mv -n ProxmoxNUTControl.1.0.3.tar.gz "ProxmoxNUTControl 1.0.3.tar.gz"
+mv -n ProxmoxNUTControl.1.0.3.tar.gz.sha256 "ProxmoxNUTControl 1.0.3.tar.gz.sha256"
 ```
 
-Use a clean node with active pve-guests, working Debian and PVE package sources, a fixed private IPv4 address and no other UPS shutdown manager. Inspect package changes before installation. Obtain `ProxmoxNUTControl 1.0.2.tar.gz` and `ProxmoxNUTControl 1.0.2.tar.gz.sha256`. The checksum applies only to the attached installer. Verify it using `sha256sum -c "ProxmoxNUTControl 1.0.2.tar.gz.sha256"` alongside the checksum file. Stop on any mismatch. Extract to an empty root-controlled directory on the host. Run as root. Substitute the archive path, host IP, HTTPS port and administrator workstation CIDR.
+Use a clean node with active pve-guests, working Debian and PVE package sources, a fixed private IPv4 address and no other UPS shutdown manager. Inspect package changes before installation. Obtain `ProxmoxNUTControl 1.0.3.tar.gz` and `ProxmoxNUTControl 1.0.3.tar.gz.sha256`. The checksum applies only to the attached installer. Verify it using `sha256sum -c "ProxmoxNUTControl 1.0.3.tar.gz.sha256"` alongside the checksum file. Stop on any mismatch. Extract to an empty root-controlled directory on the host. Run as root. Substitute the archive path, host IP, HTTPS port and administrator workstation CIDR.
 
 ```bash
-tar -xzf "/root/ProxmoxNUTControl 1.0.2.tar.gz" --strip-components=1
+tar -xzf "/root/ProxmoxNUTControl 1.0.3.tar.gz" --strip-components=1
 ./manage.sh check
 apt-get -s install nut-server nut-client nut-snmp python3-flask gunicorn sudo openssl
 ./manage.sh install --clean-host 192.168.10.20 8443 192.168.10.50/32
@@ -37,7 +41,7 @@ systemctl status pnc-web pnc-guard
 ./manage.sh fingerprint
 ```
 
-Stop on conflicts or unexpected package removals. The installer deploys to `/opt/pnc`, creates the restricted pnc service account and sudo rule, and masks nut-monitor to avoid competing shutdown policies. Enter a unique panel password of 12–256 characters twice. If setup was interrupted, inspect dpkg, rerun check and repeat the same installation command. Do not delete ownership markers or force installation over existing configuration.
+Stop on conflicts or unexpected package removals. The installer deploys to `/opt/pnc`, creates the restricted pnc service account and sudo rule, and masks nut-monitor to avoid competing shutdown policies. Enter a nonempty panel password of up to 256 characters twice. If setup was interrupted, inspect dpkg, rerun check and repeat the same installation command. Do not delete ownership markers or force installation over existing configuration.
 
 ## HTTPS and access
 
@@ -102,7 +106,7 @@ The guard runs independently of the panel. Its outage timer survives service res
 
 In Diagnostics, create a backup before changing configuration. Each backup replaces `/var/lib/pnc/backup.json`. Restore validates and reapplies the configuration. It does not restore the panel password, certificate or logs. Secure an off-host copy of /var/lib/pnc, /etc/nut and /etc/pnc including secrets and private keys. Keep the prior installer.
 
-To upgrade from 1.0.1 to 1.0.2, extract the new archive in a separate directory. Check all UPS units are online on mains and resolve any remote FSD first. During a maintenance window run as root:
+To upgrade from 1.0.2 to 1.0.3, extract the new archive in a separate directory. Check all UPS units are online on mains and resolve any remote FSD first. During a maintenance window run as root:
 
 ```bash
 ./manage.sh fingerprint
@@ -123,3 +127,8 @@ Arrange replacement protection, move clients away, verify mains and connectivity
 - Full removal, `./manage.sh uninstall --disable-protection --purge-nut`. Choose this directly if a clean reinstall is required. It deletes local configuration, backups, application events, sessions and managed certificates. It removes the managed mask, nut-server, nut-client and nut-snmp only when owned by the application. It checks package ownership, unexpected files and dpkg dependencies. It simulates autoremove using a copy of APT settings. It also removes unused dependencies recorded during installation starting with 1.0.2. It preserves untracked and shared packages, sudo, OpenSSL and PVE packages. Check whether manually deployed software relies on Gunicorn or Flask before removal. APT cannot detect such dependencies.
 
 After full removal verify `./manage.sh check`, remove obsolete firewall rules and clear the old Firefox exception. Stop and inspect any ownership or dependency conflict before retrying.
+
+
+### Full removal check
+
+Exit code 0 indicates completion. Exit code 2 accompanied by a NUT resource warning means the application was removed but accounts or directories need review. Check ownership and other services before manual action. See [limits](LIMITS.md).

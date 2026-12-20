@@ -2,6 +2,8 @@
 
 import os
 import shutil
+import sys
+from unittest.mock import patch
 import subprocess
 import tempfile
 import unittest
@@ -118,6 +120,48 @@ esac
         self.install()
         self.assertEqual(admin.read_text(), "preserved")
         self.assertFalse((self.root / "var/lib/pnc/installing").exists())
+
+    def test_real_admin_password(self):
+        import app
+
+        # Run the installer and real credential writer in the relocated tree.
+        stub = self.root / "bin/stub"
+        stub.write_text(stub.read_text().replace(
+            'echo hash > "$ROOT/etc/pnc/admin"',
+            f'exec "{sys.executable}" "$ROOT/opt/pnc/app.py" password < "$ROOT/input"'
+        ))
+        source = self.root / "app.py"
+        admin = self.root / "etc/pnc/admin"
+        source.write_text(source.read_text().replace("/etc/pnc/admin", str(admin)))
+        entry = self.root / "input"
+        entry.write_text("\n")
+        self.invoke("install", "--clean-host", "192.168.5.1", "8443", "192.168.5.10/32",
+                    success=False)
+        self.assertFalse(admin.exists())
+        entry.write_text("x\nx\n")
+        self.install()
+        self.assertTrue(admin.read_text().startswith("pbkdf2:sha256:1000000$"))
+        with patch.object(app, "password", admin), patch.object(app, "live", False), patch.object(
+            app, "attempts", app.deque()
+        ):
+            client = app.app.test_client()
+            def login(value):
+                return client.post("/api/login", json=value, base_url="https://localhost")
+
+            token = login("x").json["token"]
+            self.assertEqual(login("").status_code, 401)
+            before = admin.read_bytes()
+            for rejected in ("\n", "a\nb\n", "y" * 257 + "\n"):
+                entry.write_text(rejected)
+                self.invoke("password", success=False)
+                self.assertEqual(admin.read_bytes(), before)
+            for new in (" ", "ą! #", "z" * 256):
+                entry.write_text(new + "\n" + new + "\n")
+                self.invoke("password")
+                self.assertEqual(login(new).status_code, 200)
+            self.assertEqual(login("x").status_code, 401)
+            self.assertEqual(client.post("/api/status", json={},
+                headers={"X-Session": token}).status_code, 401)
 
     def test_interrupted(self):
         stop = self.root / "interrupt"

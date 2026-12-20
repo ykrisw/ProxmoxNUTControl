@@ -1,11 +1,15 @@
-# ProxmoxNUTControl 1.0.2
+# ProxmoxNUTControl 1.0.3
 
-**FINAL** · [v1.0.2](https://github.com/ykrisw/ProxmoxNUTControl/releases/tag/v1.0.2) · Autor Krzysztof Wojciechowski · [Licencja MIT](LICENSE)
+[Ograniczenia i zalecenia](LIMITS.md) · Autor Krzysztof Wojciechowski · [Licencja MIT](LICENSE)
 
 **Polski** · [English installation and operations guide](README.en.md)
 
 Panel PL/EN dla UPS-ów USB, RS-232, SNMP, zdalnych NUT i apcupsd na samodzielnym węźle Proxmox VE.
 Przed wdrożeniem przeprowadź próbę na odizolowanym węźle laboratoryjnym. [Architektura](ARCHITECTURE.md) · [Raport testów](TEST-REPORT.md)
+
+## Hasło administratora
+
+Przy instalacji wpisz dwukrotnie to samo niepuste hasło. Możesz użyć nawet jednego znaku. Spacje mają znaczenie. Nie ma wymogów złożoności. Zachowano górny limit 256 znaków. Krótkie hasło łatwo odgadnąć, dlatego zalecamy długie, unikalne hasło i ograniczenie dostępu do stacji administratora. Zmiana jako root z katalogu instalatora przez `./manage.sh password` unieważnia dotychczasowe sesje. Aktualizacja nie wymaga zmiany hasła.
 
 ## Symulator bez roota
 
@@ -20,7 +24,7 @@ python3 -m venv .venv
 ```
 
 Otwórz na tej samej maszynie `https://127.0.0.1:8099` lub użyj tunelu SSH.
-Hasło administratora ma 12–256 znaków. Brak domyślnego hasła. Zmiana hasła unieważnia wszystkie sesje. Pliki
+Hasło administratora ma 1–256 znaków. Brak domyślnego hasła. Zmiana hasła unieważnia wszystkie sesje. Pliki
 symulacji trafiają do .demo. Uruchom tylko jedną kopię. Używaj IP 127.0.0.1 i porównaj odcisk z terminalem. W symulatorze certyfikat jest sprawdzany przy starcie. Panel sprawdza Host i Origin. Ctrl+C kończy demo.
 
 W kreatorze wykryj symulowany sterownik, zostaw lokalny adres,
@@ -30,7 +34,7 @@ pojawić się pojedynczy wpis SIM POWER OFF. Symulator nie otwiera portu NUT.
 
 ## Wdrożenie produkcyjne na samodzielnym Proxmox VE 9
 
-**Zakres.** Wersja 1.0.2 jest przeznaczona dla samodzielnych węzłów. Klaster i migracja z obcej instalacji NUT nie są obsługiwane. W istniejącej instalacji ProxmoxNUTControl użyj procedury aktualizacji.
+**Zakres.** Wersja 1.0.3 jest przeznaczona dla samodzielnych węzłów. Klaster i migracja z obcej instalacji NUT nie są obsługiwane. W istniejącej instalacji ProxmoxNUTControl użyj procedury aktualizacji.
 
 1. **Przed wdrożeniem** sprawdź w laboratorium konkretny UPS, sterownik, firmware i klientów. Przetestuj OB, powrót OL, utratę komunikacji, restart i zamknięcie gości. Zmierz czas zamykania VM i LXC pod obciążeniem. Dobierz próg z zapasem na klientów i zużycie baterii. Próby zaniku i FSD wykonuj poza produkcją.
 2. **W oknie serwisowym** zapewnij konsolę niezależną od panelu, sprawdzone kopie poza hostem i zastępczą ochronę. Upewnij się, że przełączniki i zdalne źródła pozostaną zasilane. Ogranicz porty zaporą przed uruchomieniem usług.
@@ -47,13 +51,13 @@ dostęp do konsoli. Zweryfikuj źródła przed uruchomieniem jako root.
 Po pobraniu obu plików z GitHuba przywróć spacje w nazwach. W katalogu pobierania wykonaj
 
 ```bash
-mv -n ProxmoxNUTControl.1.0.2.tar.gz "ProxmoxNUTControl 1.0.2.tar.gz"
-mv -n ProxmoxNUTControl.1.0.2.tar.gz.sha256 "ProxmoxNUTControl 1.0.2.tar.gz.sha256"
+mv -n ProxmoxNUTControl.1.0.3.tar.gz "ProxmoxNUTControl 1.0.3.tar.gz"
+mv -n ProxmoxNUTControl.1.0.3.tar.gz.sha256 "ProxmoxNUTControl 1.0.3.tar.gz.sha256"
 ```
 
-Pobierz przekazane pliki `ProxmoxNUTControl 1.0.2.tar.gz` i `ProxmoxNUTControl 1.0.2.tar.gz.sha256`. Suma dotyczy instalatora. W katalogu z oboma plikami wykonaj `sha256sum -c "ProxmoxNUTControl 1.0.2.tar.gz.sha256"`. Przy rozbieżności przerwij instalację.
+Pobierz przekazane pliki `ProxmoxNUTControl 1.0.3.tar.gz` i `ProxmoxNUTControl 1.0.3.tar.gz.sha256`. Suma dotyczy instalatora. W katalogu z oboma plikami wykonaj `sha256sum -c "ProxmoxNUTControl 1.0.3.tar.gz.sha256"`. Przy rozbieżności przerwij instalację.
 Przenieś archiwum na węzeł i rozpakuj w pustym katalogu przez
-`tar -xzf "/root/ProxmoxNUTControl 1.0.2.tar.gz" --strip-components=1`. Skrypt korzysta z lokalnych
+`tar -xzf "/root/ProxmoxNUTControl 1.0.3.tar.gz" --strip-components=1`. Skrypt korzysta z lokalnych
 plików i repozytoriów APT. Na PVE nie potrzeba Git, konta ani tokenu GitHub.
 Przed instalacją ogranicz port panelu w zaporze do stacji administratora.
 Poniższy przykład wymaga podmiany IP hosta, portu HTTPS i sieci administratora.
@@ -73,7 +77,7 @@ sudo, instaluje aplikację w /opt/pnc i pyta o hasło. Maskuje nut-monitor,
 aby upsmon nie realizował równoległej polityki wyłączania. Przy przerwanej
 instalacji uruchom ponownie `./manage.sh check`, a następnie to samo polecenie instalacji. Instalator rozpoznaje znacznik rozpoczętej instalacji, a w starszej wersji także przerwę przed ustawieniem hasła po wdrożeniu plików PNC. Nie przejmuje działającej konfiguracji NUT. Jeśli dpkg zgłasza błąd, najpierw sprawdź stan pakietów. Do działającej instalacji używaj `update`.
 
-## Aktualizacja z 1.0.1 do 1.0.2
+## Aktualizacja z 1.0.2 do 1.0.3
 
 1. Zapewnij konsolę i okno serwisowe. W Diagnostyce wykonaj kopię. Zabezpiecz kopię poza hostem, w tym dane z `/var/lib/pnc`, `/etc/nut` i `/etc/pnc`. Zawierają hasła i klucz prywatny. Zachowaj poprzedni instalator.
 2. Sprawdź OL dla każdego UPS-a i brak oczekującego wyłączenia. Zdalne FSD blokuje aktualizację nawet przy OL. Najpierw ustal przyczynę na serwerze nadrzędnym. Uruchom poniższe polecenia jako root z nowego, osobno rozpakowanego katalogu.
@@ -202,7 +206,7 @@ Kreator pojawia się przy pierwszym uruchomieniu bez zapisanej konfiguracji. Pó
 
 ### Profile
 
-| System | Zachowanie 1.0.2 |
+| System | Zachowanie 1.0.3 |
 |---|---|
 | QNAP QTS i QuTS hero | Dodanie urządzenia udostępnia `qnapups`. Odczyt bez LOGIN jest możliwy. Nie ma domyślnego hasła QNAP. Jeżeli konkretne oprogramowanie wymaga `admin`, użyj istniejącego konta albo dodaj je z właściwym hasłem w Ustawieniach. Odpowiedź `ERR VAR-NOT-SUPPORTED` na poprawne `GET VAR` dla znanego UPS potwierdza komunikację. Klient otrzymuje oryginalny błąd bez zastępczej wartości. |
 | Synology DSM | Alias `ups`. Dla aktywnego profilu LAN, jeśli nie ma własnego konta upsmon ani monuser, powstaje wyłącznie secondary `upsmon` ze znanym hasłem zgodności `secret`. Usługa LAN dopuszcza ten login i wariant `monuser` wyłącznie z adresów DSM. Po usunięciu ostatniego DSM konto automatyczne znika. Ręcznie zdefiniowane konta mają pierwszeństwo i własne hasła. |
@@ -272,3 +276,8 @@ Drugi test jest opcjonalny. Wymaga użytkownika bez roota, wolnego portu
 katalogu tymczasowego. NUT_LIB pozwala wskazać katalog z dummy-ups i upsd.
 
 Integracja wielu źródeł wymaga dodatkowo nut-snmp, snmpd, pseudoterminala i sterowników blazer_ser oraz apcupsd-ups. Uruchamiaj wyłącznie w izolowanym środowisku testowym bez roota. Node.js służy tylko do testu opisów PL/EN.
+
+
+### Kontrola po pełnej deinstalacji
+
+Kod 0 oznacza zakończenie kontroli. Kod 2 z ostrzeżeniem o pozostałościach NUT oznacza, że aplikację usunięto, lecz konto, grupa lub katalogi wymagają sprawdzenia. Nie usuwaj ich w ciemno. Sprawdź pochodzenie i użycie przez inne usługi. Szczegóły zawiera [tabela ograniczeń](LIMITS.md).

@@ -1,3 +1,35 @@
+# ProxmoxNUTControl 1.0.3
+
+Baza programu to tag v1.0.2, commit 8a8bea23d76ca36972dc72355b7c19c1835c9d13. Gałąź robocza wychodzi z main 77ee144 z późniejszą korektą dokumentacji. [Ograniczenia i zalecenia PL/EN](LIMITS.md).
+
+## Wyniki automatyczne
+
+| Próba | Wynik | Zakres |
+|---|---|---|
+| Python unittest | 137/137 OK | 136 wcześniejszych i jeden nowy test instalacji, zmiany i logowania. Wliczono 14 testów instalatora, 13 czyszczenia zasobów NUT i 16 TLS |
+| Hasło administratora | OK | Rzeczywisty kod zapisu i API w katalogu tymczasowym. Przerwanie instalacji przy pustym haśle, wznowienie z jednym znakiem, zmiana, spacja, Unicode, interpunkcja, 256 znaków. Odrzucenie pustego, niezgodnego potwierdzenia i 257 znaków bez uszkodzenia hasła. Stare hasło i sesja przestają działać |
+| TLS | OK | OpenSSL, 10 lat, próg 30 dni, wygaśnięcie, własny certyfikat, odzyskanie i rollback. Sterowanie systemd zastąpione atrapą |
+| Firefox 153.5.1 i Chromium 156.0.8078.79 | 2/2 OK | Gunicorn HTTPS na prywatnym IP, ostrzeżenie i wyjątek dla witryny, hasło jednoznakowe ustawione przez app.py password, Diagnostyka PL/EN |
+| Firefox | 5/5 OK | Kreator, trwałe sesje, ponowne uruchamianie, motywy, PL/EN, 390 i 1280 px, 22 wiersze, zegar, przypisania, RS-232, SNMPv3 i NIS |
+| integration_multi.py | PASS | 6 sterowników, 8 klientów, QNAP/DSM, 2 FSD i awaria źródła |
+| test-nut.sh | PASS | 21 równoczesnych klientów, secondary, krótkie odpytywanie, VAR-NOT-SUPPORTED, odmowa INSTCMD, utrata i powrót łączności |
+| Ochrona | OK w symulacji | OB, OL, LB, progi, odwołanie, liczniki, utrata danych, FSD, blokowanie i ponowny pomiar |
+| Cykl instalacji | OK w symulacji | Skrypt z tagu v1.0.2 w przeniesionym katalogu, wymuszony błąd restartu i rollback, ponowna aktualizacja do 1.0.3, porównanie aplikacji, wpisu konfiguracji i pary TLS, pełna deinstalacja, check i ponowna instalacja |
+| Pozostałości | OK w symulacji | Konfiguracja, klucze, kopie, jednostki, timer, pakiety, ewidencja kont i katalogów, zachowanie współdzielonych zasobów i ostrzeżenie z kodem 2 |
+| Statyczne | OK | ShellCheck, node --check, test_status.js PL/EN, git diff --check |
+
+## Granice weryfikacji
+
+Rzeczywiste były procesy NUT 2.8.1, OpenSSL, Gunicorn i przeglądarki headless. Sprzęt UPS, klienci sieciowi w testach NUT oraz stan timera w teście przeglądarek były symulowane. Zewnętrzne skrypty przeglądarek początkowo wymagały tytułu 1.0.2. Po zmianie oczekiwanego tytułu na 1.0.3 wykonano ponownie całą serię. Środowisko testów wymagało ograniczenia izolacji procesów przeglądarek.
+
+Testy instalatora zastępują PVE, APT, zarządzanie kontami, część poleceń diagnostycznych i operacje systemd atrapami. Nie wykonano fizycznej instalacji, restartu ani wyłączenia hosta, HA, VM, LXC lub klientów zewnętrznych. Dotychczasowe wyniki sprzętowe zachowano poniżej z numerami wersji. Słabe hasło pozostaje ryzykiem mimo ochrony przed powtarzanymi próbami.
+
+## English summary
+
+All 137 Python tests passed, including the password lifecycle test. Both NUT integrations, five Firefox scenarios and two HTTPS browser checks passed. The installer upgrade from v1.0.2, rollback, purge and reinstall ran in a relocated harness with simulated host operations. Real browser, TLS and NUT software tests used simulated devices. No physical PVE or production operations were performed. Short passwords are easy to guess.
+
+---
+
 # ProxmoxNUTControl 1.0.2 · raport testów
 
 Krzysztof Wojciechowski · [MIT](LICENSE) · wydanie `v1.0.2`. Bazą jest `v1.0.1` (`48719027a3a854e57edfeb329b4db2ee4557e05e`). Prace wykonano w odizolowanym środowisku Linux. Nie korzystano z produkcyjnego Proxmoxa.

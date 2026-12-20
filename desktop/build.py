@@ -14,7 +14,14 @@ out = Path('dist')
 out.mkdir(exist_ok=True)
 file = out/(NAME+'.tar.gz')
 check = out/(file.name+'.sha256')
-run = subprocess.check_call
+def run(args, **kwargs):
+    result = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **kwargs)
+    log = result.stdout.decode(errors='replace')
+    print(log,flush=True)
+    if result.returncode:
+        print('::error::'+str(args[0])+' '+str(args[-1])+' '+log[-1600:].replace('\n','%0A'))
+        result.check_returncode()
+
 
 # Same bytes across OS, checkout mtimes and line-ending settings.
 if '--input' not in sys.argv:
@@ -59,7 +66,7 @@ if mac:
     run(['hdiutil','attach',out/(NAME+'.dmg'),'-readonly','-nobrowse','-mountpoint',mount])
     try:
         binary = mount/app.name/'Contents/MacOS'/NAME
-        run(['lipo','-verify_arch','arm64',binary])
+        run(['lipo',binary,'-verify_arch','arm64'])
         run([binary,'--smoke'],timeout=60)
     finally:
         run(['hdiutil','detach',mount])

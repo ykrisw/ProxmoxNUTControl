@@ -3,7 +3,7 @@ import queue
 import sys
 import threading
 import tkinter as tk
-from tkinter import messagebox, filedialog
+from tkinter import messagebox, filedialog, font
 import webbrowser
 
 import client
@@ -44,8 +44,8 @@ ERRORS = {
 
 ACTIONS = dict(connect='Sprawdź połączenie|Test connection',check='Sprawdź zgodność|Check compatibility',
                install='Zainstaluj|Install',update='Aktualizuj|Update',remove='Odinstaluj|Uninstall')
-STATE = dict(empty='Brak instalacji|Not installed',partial='Przerwana instalacja • ponów instalację|Incomplete • retry installation',
-             purging='Niepełne usunięcie • ponów|Incomplete purge • retry',unknown='Nieznana wersja|Unknown version',
+STATE = dict(empty='Brak instalacji|Not installed',partial='Przerwana instalacja - ponów instalację|Incomplete - retry installation',
+             purging='Niepełne usunięcie - ponów|Incomplete purge - retry',unknown='Nieznana wersja|Unknown version',
              removed='Usunięto PNC i zarządzany NUT. Kontrola konfliktów zakończona.|PNC and managed NUT removed. Conflict check passed.')
 FIELDS = dict(host='Adres IP lub nazwa hosta PVE|PVE IP address or hostname',ssh='Port SSH|SSH port',
               user='Użytkownik SSH|SSH user',secret='Hasło SSH lub klucza|SSH password or key passphrase',
@@ -102,12 +102,19 @@ class Window:
             return w
         header = tk.Frame(main,bg=bg)
         header.grid(row=0,columnspan=2,sticky='ew',pady=6)
-        tk.Label(header,text='ϟ',bg=accent,fg=ink,font=('',21,'bold'),padx=8).pack(side='left',padx=4)
+        # Draw the bolt independently of the platform's installed glyphs.
+        family = font.nametofont('TkDefaultFont').actual('family')
+        side = max(32, round(self.root.winfo_fpixels('25p')))
+        badge = tk.Canvas(header,width=side,height=side,highlightthickness=0,bg=bg)
+        badge.pack(side='left',padx=(4,9))
+        badge.create_polygon(0,0,34,0,34,34,0,34,fill=accent)
+        badge.create_polygon(19,4,8,19,16,19,14,30,26,14,18,14,fill=ink)
+        badge.scale('all',0,0,side/34,side/34)
         for text,color in [('Proxmox',fg),('NUT',accent),('Control',fg)]:
-            tk.Label(header,text=text,bg=bg,fg=color,font=('',14,'bold'),padx=0).pack(side='left')
-        label(header,'1.0.5   Krzysztof Wojciechowski',font=('',9)).pack(side='left',padx=7)
+            tk.Label(header,text=text,bg=bg,fg=color,font=(family,14,'bold'),padx=0).pack(side='left')
+        label(header,'1.0.5   Krzysztof Wojciechowski',font=(family,9)).pack(side='left',padx=7)
         button(header,'PL' if self.en else 'EN',lambda:self.toggle('en')).pack(side='right')
-        button(header,'◐',lambda:self.toggle('light')).pack(side='right',padx=5)
+        button(header,'Ciemny|Dark' if self.light else 'Jasny|Light',lambda:self.toggle('light')).pack(side='right',padx=5)
         for i,(name,title) in enumerate(FIELDS.items()):
             row = 1+2*(i//2)+(3 if i>=4 else 0)
             label(main,title).grid(row=row,column=i%2,sticky='ew',padx=5,pady=(7,1))
@@ -117,16 +124,16 @@ class Window:
             entry.grid(row=row+1,column=i%2,sticky='ew',padx=5,ipady=6)
             if self.busy:
                 entry.configure(state='disabled',disabledbackground=box,disabledforeground=fg)
-        button(main,'Klucz SSH…|SSH key…',self.choose).grid(row=5,column=0,sticky='ew',padx=5,pady=6)
-        button(main,('× '+os.path.basename(self.fields['key'].get())[:24]) if self.fields['key'].get() else 'Bez klucza|No key',
+        button(main,'Klucz SSH...|SSH key...',self.choose).grid(row=5,column=0,sticky='ew',padx=5,pady=6)
+        button(main,('x '+os.path.basename(self.fields['key'].get())[:24]) if self.fields['key'].get() else 'Bez klucza|No key',
                lambda:self.fields['key'].set('') or self.draw()).grid(row=5,column=1,sticky='ew',padx=5)
         for i,(key,text) in enumerate(ACTIONS.items()):
             button(main,text,lambda k=key:self.start(k),key=='install').grid(
                 row=(6 if i<2 else 12 if i<4 else 13),column=i%2,sticky='ew',padx=5,pady=4)
-        label(main,'HTTPS  •  Tylko przy instalacji|HTTPS  •  Installation only',font=('',11,'bold')).grid(
+        label(main,'HTTPS  -  Tylko przy instalacji|HTTPS  -  Installation only',font=(family,11,'bold')).grid(
             row=7,columnspan=2,sticky='w',padx=5,pady=(10,0))
-        button(main,'Otwórz panel ↗|Open panel ↗',self.open).grid(row=13,column=1,sticky='ew',padx=5)
-        self.log = tk.Text(main,height=6,width=52,bg=box,fg=accent,relief='flat',padx=9,pady=7,wrap='char')
+        button(main,'Otwórz panel|Open panel',self.open).grid(row=13,column=1,sticky='ew',padx=5)
+        self.log = tk.Text(main,height=7,width=52,font=(family,10),bg=box,fg=accent,relief='flat',padx=9,pady=7,wrap='char')
         self.log.grid(row=14,columnspan=2,sticky='ew',padx=5,pady=6)
         self.show(self.status or self.t('Podaj dane SSH i sprawdź połączenie.|Enter SSH credentials and test the connection.'))
         main.update_idletasks()
@@ -224,7 +231,7 @@ class Window:
                     v = data['version']
                     completed = {'connect':'Połączono|Connected','check':'System zgodny|System compatible',
                                  'install':'Zainstalowano|Installed','update':'Zaktualizowano|Updated'}
-                    self.status = '✓ '+(self.t(completed[self.action])+' • ' if self.action in completed else '')+self.t(STATE.get(v, 'ProxmoxNUTControl '+v))
+                    self.status = 'OK  '+(self.t(completed[self.action])+' - ' if self.action in completed else '')+self.t(STATE.get(v, 'ProxmoxNUTControl '+v))
                     if data.get('retained'):
                         self.status += self.t('\nZachowano zmienione lub cudze pliki w /root/ |\nChanged or unowned files retained in /root/ ')+', '.join(data['retained'])
                     self.url = data.get('url','')
@@ -234,7 +241,7 @@ class Window:
                 self.draw()
                 self.log.master.master.yview_moveto(1)
             else:
-                self.show(self.t('Łączenie SSH…|Connecting via SSH…' if kind=='ssh' else
+                self.show(self.t('Łączenie SSH...|Connecting via SSH...' if kind=='ssh' else
                                  'Trwa operacja. Nie zamykaj instalatora.|Working. Keep this window open.'))
         self.root.after(80,self.poll)
 

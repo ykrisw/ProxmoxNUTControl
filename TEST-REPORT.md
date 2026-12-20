@@ -2,7 +2,7 @@
 
 **v1.0.1** · Krzysztof Wojciechowski · [MIT](LICENSE)
 
-Baza `ec431b6e9567b965ea78299f883f553329be59c4`. Wersja przygotowana lokalnie do zatwierdzenia. W aplikacji zmieniono wyłącznie tytuł karty, podpis autora i jego układ w nagłówku. Oznaczenia wcześniejszych wersji w historii testów określają pochodzenie wyników.
+Baza `ec431b6e9567b965ea78299f883f553329be59c4`. Wersja przygotowana do zatwierdzenia. W aplikacji zmieniono wyłącznie tytuł karty, podpis autora i jego układ w nagłówku. Oznaczenia wcześniejszych wersji w historii testów określają pochodzenie wyników.
 
 ## Regresja 1.0.1
 
@@ -25,17 +25,17 @@ Porównanie z bazą potwierdziło identyczność kodu Python, JavaScript, skrypt
 
 ## Zakres potwierdzenia
 
-[Historia PVE](LAB-PVE9.md) oddziela rzeczywisty sprzęt i wyłączenia laboratoryjnego hosta od źródeł symulowanych. Dla RC 1 odnotowano zakończenie prób zgłoszone przez użytkownika. Szczegółowe wyniki testów na PVE nie zostały dostarczone. Dla 1.0.1 nie wykonywano fizycznego wyłączenia PVE, prób sprzętowych ani instalacji na PVE. Wykonanie wyłączenia przez zewnętrznych klientów pozostaje niepotwierdzone.
+[Historia PVE](LAB-PVE9.md) oddziela rzeczywisty sprzęt i wyłączenia laboratoryjnego hosta od źródeł symulowanych. Wyniki RC 1 na PVE 9.3.1 przedstawiono poniżej. Dla 1.0.1 nie wykonywano fizycznego wyłączenia PVE, prób sprzętowych ani instalacji na PVE. Wykonanie wyłączenia przez zewnętrznych klientów pozostaje niepotwierdzone.
 
 ## English summary
 
-All 108 Python tests, both NUT integrations, the JS status checks, five Firefox workflows and 16 header combinations passed. Firefox measured 8.1 CSS pixels and zero baseline offset. The installer and shutdown tests used simulated host services. The NUT processes were real with simulated hardware. RC 1 lab completion was reported without per-scenario PVE results. No physical PVE shutdown or hardware certification is claimed for 1.0.1.
+All 108 Python tests, both NUT integrations, the JS status checks, five Firefox workflows and 16 header combinations passed. Firefox measured 8.1 CSS pixels and zero baseline offset. The installer and shutdown tests used simulated host services. The NUT processes were real with simulated hardware. On PVE 9.3.1, the RC 1 upgrade retained all six UPS units. WAIT, STALE and NOCOMM returned ERR DATA-STALE while other clients remained OL. FSD OL blocked the update (exit 1), and OL allowed it (exit 0). After full removal and simulator shutdown the check returned No conflict detected. Clean reinstall, HTTPS login and the PL/EN wizard passed. No physical PVE shutdown or hardware certification is claimed for 1.0.1.
 
 ---
 
 # RC 1 · przegląd i regresja
 
-Gałąź rc-1 bazuje na Preview 4 `d047531ef7ad251a8cdb79815f05a2f52c3a386e`. Testy wykonano w izolowanym środowisku Linux. RC 1 pozostaje kandydatem do prób laboratoryjnych.
+Gałąź rc-1 bazuje na Preview 4 `d047531ef7ad251a8cdb79815f05a2f52c3a386e`. Testy wykonano w izolowanym środowisku Linux. Wyniki późniejszych prób użytkownika na PVE podano osobno.
 
 ## Przegląd kodu i bezpieczeństwa
 
@@ -70,7 +70,20 @@ W integracji działały procesy upsd i sterowniki z pakietów Debiana. Sprzęt z
 
 [Historia laboratorium PVE 9.3.1](LAB-PVE9.md) opisuje wcześniejsze wersje. W Preview 2 użytkownik potwierdził fizyczny Eaton i komunikację z klientami. W Preview 2 i 3 rzeczywisty host wyłączył się przy symulowanych 34% baterii. W Preview 4 na rzeczywistym PVE potwierdzono aktualizację z Preview 3 i testy symulowanych źródeł.
 
-Nie wykonano na fizycznym PVE aktualizacji do RC 1, pełnej deinstalacji RC 1 ani zamykania gości przez RC 1. Nie potwierdzono działania fizycznego RS-232, kart SNMP, wszystkich sterowników ani zamknięcia klientów zewnętrznych. Po utracie centralnego serwera nie ma gwarancji dostarczenia FSD lub dalszej ochrony. NUT i NIS wymagają izolowanej sieci. Trwałe sesje wymagają ochrony profilu przeglądarki. Przegląd nie stanowi niezależnego audytu bezpieczeństwa.
+## RC 1 · potwierdzone wyniki laboratoryjne na PVE 9.3.1
+
+Użytkownik wykonał próby na laboratoryjnym hoście PVE z symulowanymi źródłami UPS.
+
+| Próba | Potwierdzony wynik |
+|---|---|
+| Aktualizacja z Preview 4 | Zachowano wszystkie sześć UPS-ów. |
+| Niedostępne dane zdalnego UPS-a | Każdy ze stanów `WAIT`, `STALE` i `NOCOMM` zwracał `ERR DATA-STALE`. |
+| Izolacja grup | Pozostali klienci zachowali niezależny status `OL`. |
+| Blokada aktualizacji | Przy `FSD OL` aktualizacja została zablokowana (kod wyjścia `1`). Po powrocie do `OL` aktualizacja zakończyła się pomyślnie (kod `0`). |
+| Pełna deinstalacja | Po pełnym usunięciu aplikacji i zatrzymaniu symulatorów kontrola zwróciła `No conflict detected`. |
+| Czysta reinstalacja | Instalacja i logowanie przez HTTPS powiodły się. Kreator działał w językach polskim i angielskim. |
+
+W tych próbach RC 1 nie potwierdzono zamykania gości PVE. Nie potwierdzono działania fizycznego RS-232, kart SNMP, wszystkich sterowników ani zamknięcia klientów zewnętrznych. Po utracie centralnego serwera nie ma gwarancji dostarczenia FSD lub dalszej ochrony. NUT i NIS wymagają izolowanej sieci. Trwałe sesje wymagają ochrony profilu przeglądarki. Przegląd nie stanowi niezależnego audytu bezpieczeństwa.
 
 ---
 

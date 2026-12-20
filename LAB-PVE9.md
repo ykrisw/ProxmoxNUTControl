@@ -61,9 +61,18 @@ Po aktualizacji sprawdź zachowanie starego SNMP v2c i przypisań. Z ochroną wy
 
 **Symulowane zasilacze.** Na tym hoście potwierdzono równoczesne działanie zdalnego NUT, SNMP v2c, SNMP v3 SHA256 + AES i apcupsd (NIS), w tym odczyty parametrów apcupsd. Test `integration_multi.py` na PVE zakończył się PASS dla sześciu sterowników i ośmiu klientów. Obejmował symulowany port RS-232, izolację aliasów QNAP i DSM, izolację FSD i utratę łączności. Wynik nie potwierdza fizycznego interfejsu szeregowego ani kart SNMP.
 
-## RC 1 · stan dokumentacji
+## RC 1 · potwierdzone wyniki laboratoryjne na PVE 9.3.1
 
-Użytkownik zgłosił zakończenie testów laboratoryjnych. W przekazanych materiałach nie ma listy wyników dla poszczególnych prób na PVE. Udokumentowane wyniki automatyczne RC 1 to 108/108 testów Python, pięć scenariuszy Firefox oraz obie integracje NUT. Nie przypisujemy tej wersji wyników fizycznych z wcześniejszych etapów.
+Użytkownik wykonał próby na laboratoryjnym hoście PVE z symulowanymi źródłami UPS.
+
+| Próba | Potwierdzony wynik |
+|---|---|
+| Aktualizacja z Preview 4 | Zachowano wszystkie sześć UPS-ów. |
+| Niedostępne dane zdalnego UPS-a | Każdy ze stanów `WAIT`, `STALE` i `NOCOMM` zwracał `ERR DATA-STALE`. |
+| Izolacja grup | Pozostali klienci zachowali niezależny status `OL`. |
+| Blokada aktualizacji | Przy `FSD OL` aktualizacja została zablokowana (kod wyjścia `1`). Po powrocie do `OL` aktualizacja zakończyła się pomyślnie (kod `0`). |
+| Pełna deinstalacja | Po pełnym usunięciu aplikacji i zatrzymaniu symulatorów kontrola zwróciła `No conflict detected`. |
+| Czysta reinstalacja | Instalacja i logowanie przez HTTPS powiodły się. Kreator działał w językach polskim i angielskim. |
 
 ### Procedura kontrolna dla RC 1 i 1.0.1
 

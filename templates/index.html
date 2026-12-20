@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="pl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ProxmoxNUTControl 1.0.3</title>
+<title>ProxmoxNUTControl 1.0.4</title>
 <link rel="stylesheet" href="/static/style.css"><script defer src="/static/app.js"></script></head>
 <body>
 <header><strong><b>ϟ</b><span class="signature"><span class="wordmark">Proxmox<span>NUT</span>Control</span><small class="author">Krzysztof Wojciechowski</small></span></strong>
@@ -83,7 +83,15 @@
 </div><div class="row"><label><span data-t="Bateria (%)|Battery (%)"></span><input id="level" type="number" min="1" max="100" required></label></div>
 <p data-t="Zakres czasu 00:00:05–24:00:00. Zostaw zapas na zamknięcie gości. Powrót zasilania anuluje odliczanie tylko przed rozpoczęciem wyłączania.|Time range 00:00:05–24:00:00. Allow time to stop guests. Mains recovery cancels the countdown only before shutdown begins."></p>
 <p data-t="Przy aktywnej ochronie LB, ≤10% lub ≤00:01:00 pracy na baterii mają pierwszeństwo przed progami. Brak odczytu przez 00:01:00 po OB uruchamia zamykanie. FSD może zamknąć też klientów.|When enabled, LB, ≤10% or ≤00:01:00 remaining on battery override thresholds. 00:01:00 without data after OB initiates shutdown. FSD can shut down clients too."></p><pre id="summary"></pre></fieldset>
-<footer><button type="button" id="back" data-t="Wstecz|Back"></button><button id="next" class="primary"></button></footer></form></section>
+<footer><button type="button" id="back" data-t="Wstecz|Back"></button><button id="next" class="primary"></button></footer></form>
+<form class="card" id="passwordForm" hidden novalidate>
+<h2 data-t="Hasło administratora|Administrator password"></h2>
+{% for field,label in [('current','Obecne hasło|Current password'),('new','Nowe hasło|New password'),('repeat','Powtórz nowe hasło|Repeat new password')] %}
+<label><span data-t="{{label}}"></span><input type="password" name="{{field}}" required autocomplete="{{'current-password' if field=='current' else 'new-password'}}"></label>
+{% endfor %}
+<p data-t="Po zmianie zaloguj się ponownie na wszystkich urządzeniach.|After changing your password, sign in again on all devices."></p>
+<button class="primary" data-t="Zmień hasło|Change password"></button>
+</form></section>
 <section id="tools" hidden><h1 data-t="Diagnostyka|Diagnostics"></h1>
 <div class="row"><button id="restart" data-t="Uruchom NUT ponownie|Restart NUT"></button><button id="backup" data-t="Utwórz kopię lokalną|Create local backup"></button><button id="restore" data-t="Przywróć kopię|Restore backup"></button></div>
 <pre id="details"></pre><h3 data-t="Dziennik|Logs"></h3><pre id="logs"></pre></section>

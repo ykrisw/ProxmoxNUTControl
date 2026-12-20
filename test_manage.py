@@ -26,11 +26,11 @@ class Installer(unittest.TestCase):
             "var/lib",
         ]:
             (r / name).mkdir(parents=True, exist_ok=True)
-        for name in ["nut_cleanup.py", "app.py", "control.py", "lan.py", "bridge.py"]:
+        for name in ["nut_usb.py", "nut_cleanup.py", "app.py", "control.py", "lan.py", "bridge.py"]:
             shutil.copy(name, r / name)
         for name in ["static", "templates", "systemd"]:
             shutil.copytree(name, r / name)
-        for cmd in "dirname flock mv cp chmod touch rm rmdir mktemp".split():
+        for cmd in "dirname flock mv cp cmp chmod touch rm rmdir mktemp".split():
             (r / "bin" / cmd).symlink_to(shutil.which(cmd))
         stub = r / "bin/stub"
         stub.write_text("""#!/bin/bash
@@ -53,7 +53,8 @@ case $cmd in
    fi ;;
  apt-mark) [[ $1 == -f="$ROOT"/var/lib/pnc/apt.* ]] ;;
  runuser) if [[ -f $ROOT/stop-ready ]]; then exit 1; fi ;;
- dpkg) echo "$*" >> "$ROOT/dpkg-args"; if [[ -e $ROOT/dependency ]]; then exit 1; fi ;;
+ dpkg) if [[ $1 == --purge && -f $ROOT/stop-purge ]]; then exit 1; fi
+   echo "$*" >> "$ROOT/dpkg-args"; if [[ -e $ROOT/dependency ]]; then exit 1; fi ;;
  dpkg-query)
    if [[ -f $ROOT/installed && ${*: -1} =~ ^(gunicorn|libunused|libshared)$ ]]; then echo installed; else exit 1; fi ;;
  getent|pgrep) exit 1 ;;
@@ -82,7 +83,7 @@ esac
         stub.chmod(0o700)
         for (
             cmd
-        ) in "pveversion systemctl dpkg apt-get apt-mark runuser useradd userdel visudo install chown python3 ss dpkg-query getent pgrep upsdrvsvcctl".split():
+        ) in "pveversion udevadm systemctl dpkg apt-get apt-mark runuser useradd userdel visudo install chown python3 ss dpkg-query getent pgrep upsdrvsvcctl".split():
             (r / "bin" / cmd).symlink_to(stub)
         script = Path("manage.sh").read_text().replace("$EUID == 0", "$EUID != 0")
         script = script.replace("/usr/sbin:/usr/bin:/sbin:/bin", str(r / "bin"))
@@ -206,7 +207,7 @@ esac
         stage.mkdir()
         (stage / "server.key").touch()
         self.invoke("uninstall", "--disable-protection", "--purge-nut")
-        self.assertEqual((self.root / "ledger").read_text().splitlines(), ["before", "after", "purge"])
+        self.assertEqual((self.root / "ledger").read_text().splitlines(), ["before", "after", "pnc-record", "pnc-record", "pnc-purge", "purge"])
         self.assertFalse(folder.exists())
         self.assertFalse((self.root / "run/pnc-manage.lock").exists())
         self.assertFalse(list(units.glob("pnc-tls.*")))
@@ -295,6 +296,40 @@ esac
         self.assertEqual(result.returncode, 2)
         self.assertNotIn("No conflict detected", result.stdout)
         self.assertIn("requires review", result.stderr)
+        self.assertTrue((self.root / "var/lib/pnc/managed-nut").exists())
+        calls = (self.root / "dpkg-args").read_text()
+        (self.root / "retained").unlink()
+        self.invoke("uninstall", "--disable-protection", "--purge-nut")
+        self.assertEqual(calls, (self.root / "dpkg-args").read_text())
+        self.assertFalse((self.root / "var/lib/pnc").exists())
+        self.install()
+
+    def test_interrupted_package_purge(self):
+        self.install()
+        stop = self.root / "stop-purge"
+        stop.touch()
+        args = ("uninstall", "--disable-protection", "--purge-nut")
+        self.invoke(*args, success=False)
+        self.assertTrue((self.root / "var/lib/pnc/nut-stopped").exists())
+        self.invoke("update", success=False)
+        stop.unlink()
+        self.invoke(*args)
+        self.invoke("check")
+        self.install()
+
+    def test_abandon_install(self):
+        for stage in ("stop-apt", "interrupt", "stop-ready"):
+            with self.subTest(stage=stage):
+                stop = self.root / stage
+                stop.touch()
+                self.invoke("install", "--clean-host", "192.168.5.1", "8443",
+                            "192.168.5.10/32", success=False)
+                stop.unlink()
+                self.invoke("uninstall", "--disable-protection", "--purge-nut")
+                self.assertFalse((self.root / "etc/udev/rules.d/61-pnc-usb.rules").exists())
+                self.assertFalse((self.root / "var/lib/pnc").exists())
+                self.invoke("check")
+        self.install()
 
     def test_purge_guards(self):
         self.install()

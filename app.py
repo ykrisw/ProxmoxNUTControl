@@ -5,7 +5,7 @@ from collections import deque
 from pathlib import Path
 from flask import Flask, request, render_template, abort
 from werkzeug.security import check_password_hash, generate_password_hash
-from control import Control, DRIVERS, SERIAL, SYSTEMS, rpc
+from control import change_password, Control, DRIVERS, SERIAL, SYSTEMS, rpc
 
 app = Flask(__name__)
 app.config["TRUSTED_HOSTS"] = ["127.0.0.1", "localhost", "[::1]"]
@@ -85,11 +85,12 @@ def api(action):
         abort(400)
     with auth_lock:
         now = time.monotonic()
-        if action == "login":
+        if action in ("login", "password"):
             while attempts and attempts[0] < now - 60:
                 attempts.popleft()
             if len(attempts) >= 6:
                 abort(429)
+        if action == "login":
             attempts.append(now)
             credential = password.read_text().strip() if isinstance(data, str) else ""
             if (
@@ -108,6 +109,24 @@ def api(action):
         session = session_path(token, password.read_text().strip())
         if not session.is_file():
             abort(401)
+        if action == "password":
+            attempts.append(now)
+            try:
+                if live:
+                    response = json.loads(subprocess.run(
+                        ["/usr/bin/sudo", "-n", "/usr/bin/python3", "-I",
+                         "/opt/pnc/control.py", "rpc"],
+                        input=json.dumps([action, data]), text=True,
+                        capture_output=True, timeout=15, check=True,
+                    ).stdout)
+                else:
+                    response = change_password(data, password, False)
+            except (OSError, ValueError, subprocess.SubprocessError):
+                return {"error": "helper"}, 500
+            if response.get("changed") is True:
+                attempts.pop()
+                return response
+            return response, 400
         if action == "logout":
             session.unlink()
             return {}

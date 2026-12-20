@@ -671,6 +671,7 @@ def error_code(exc):
         return "address"
     return {
         "identity": "identity",
+        "usb_permission": "usb_permission",
         "tty": "tty",
         "v3": "v3",
         "assigned": "assigned",
@@ -717,17 +718,34 @@ def require_local(address):
         raise ValueError("address")
 
 
-def write(path, data, hostfile=False):
+def change_password(data, path, live):
+    from werkzeug.security import check_password_hash, generate_password_hash
+
+    if not isinstance(data, dict) or set(data) != {"current", "new", "repeat"}:
+        return {"error": "invalid"}
+    if not all(isinstance(v, str) and 1 <= len(v) <= 256 and
+               not any(ch in v for ch in "\r\n") for v in data.values()):
+        return {"error": "password_length"}
+    if data["new"] != data["repeat"]:
+        return {"error": "password_match"}
+    if not check_password_hash(path.read_text().strip(), data["current"]):
+        return {"error": "password_current"}
+    hashed = generate_password_hash(data["new"], method="pbkdf2:sha256:1000000")
+    write(path, hashed, admin=live)
+    return {"changed": True}
+
+
+def write(path, data, hostfile=False, *, admin=False):
     fd, tmp = tempfile.mkstemp(dir=path.parent)
     try:
         with os.fdopen(fd, "w") as f:
             f.write(data)
             f.flush()
             os.fsync(f.fileno())
-        if hostfile:
+        if hostfile or admin:
             import grp
 
-            os.chown(tmp, 0, grp.getgrnam("nut").gr_gid)
+            os.chown(tmp, 0, grp.getgrnam("pnc" if admin else "nut").gr_gid)
             os.chmod(tmp, 0o640)
         os.replace(tmp, path)
         directory = os.open(path.parent, os.O_DIRECTORY)
@@ -936,6 +954,15 @@ class Control:
             except Exception as recovery:
                 recovery.rollback = "failed"
                 raise
+            if not self.demo and any(u["driver"] in DRIVERS for u in units(c)):
+                try:
+                    if subprocess.run(["/usr/bin/python3", "-I", "/opt/pnc/nut_usb.py", "check"],
+                                      capture_output=True, timeout=15).returncode == 3:
+                        error = ValueError("usb_permission")
+                        error.rollback = "done"
+                        raise error from exc
+                except (OSError, subprocess.SubprocessError):
+                    pass
             exc.rollback = "done"
             raise
         self.pending.unlink()
@@ -1480,4 +1507,13 @@ if __name__ == "__main__":
                 check(maintenance_safe(u, ctl.sample(u)))
     elif sys.argv[1:] == ["rpc"]:
         action, data = json.loads(sys.stdin.buffer.read(32768))
-        print(json.dumps(rpc(Control(), action, data)))
+        if action == "password":
+            with open("/run/pnc-manage.lock", "a") as lock:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    result = change_password(data, Path("/etc/pnc/admin"), True)
+                except BlockingIOError:
+                    result = {"error": "busy"}
+            print(json.dumps(result))
+        else:
+            print(json.dumps(rpc(Control(), action, data)))

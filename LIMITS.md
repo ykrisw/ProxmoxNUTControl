@@ -1,10 +1,10 @@
-# ProxmoxNUTControl 1.0.3
+# ProxmoxNUTControl 1.0.4
 
 ## Ograniczenia i zalecenia / Limits and recommendations
 
-Stan kodu 1.0.3. „Tak” oznacza wymóg techniczny lub zabezpieczenie w obecnej architekturze. „Nie” oznacza wybór projektu. „Częściowo” oznacza, że potrzebna jest granica, ale jej wartość można ponownie ocenić. Zalecenia nie zmieniają programu.
+Stan kodu 1.0.4. „Tak” oznacza wymóg techniczny lub zabezpieczenie w obecnej architekturze. „Nie” oznacza wybór projektu. „Częściowo” oznacza, że potrzebna jest granica, ale jej wartość można ponownie ocenić. Zalecenia nie zmieniają programu.
 
-Version 1.0.3. Yes means a technical or safety requirement in this design. No means a design choice. Partial means a boundary is useful but its value can be reviewed. Recommendations do not change the product.
+Version 1.0.4. Yes means a technical or safety requirement in this design. No means a design choice. Partial means a boundary is useful but its value can be reviewed. Recommendations do not change the product.
 
 ### Panel / Web panel — app.py, static/app.js, templates/index.html
 
@@ -12,7 +12,7 @@ Version 1.0.3. Yes means a technical or safety requirement in this design. No me
 |---|---|---|---|---|
 | Administrator | Jedno hasło, bez nazwy użytkownika i ról / One password, no usernames or roles | Jeden operator / Single operator | Nie / No | Nie udostępniać / Do not share |
 | Hasło / Password | 1–256 znaków, bez reguł złożoności. Spacje liczą się. Wprowadzanie w jednej linii / 1–256 characters, no complexity rules. Spaces count. Single line | Niepuste, ograniczony koszt wejścia / Nonempty, bounded input | Częściowo / Partial | Długie i unikalne / Long and unique |
-| Ustawianie / Setup | Dwa zgodne wpisy w konsoli, root, `./manage.sh password`. PBKDF2-SHA256, 1 000 000 / Two matching console entries, root, same command and hash | Ochrona przed pomyłką i przejęciem / Prevent errors and takeover | Tak / Yes | Zachować konsolę / Keep console access |
+| Ustawianie / Setup | Panel wymaga obecnego hasła i dwukrotnego wpisania nowego. Awaryjnie dwa zgodne wpisy w konsoli, root, `./manage.sh password`. PBKDF2-SHA256, 1 000 000 / GUI requires current password and two matching new entries. Recovery via two matching console entries, root, same command and hash | Ochrona przed pomyłką i przejęciem / Prevent errors and takeover | Tak / Yes | Zachować konsolę / Keep console access |
 | Logowanie / Login | 6 błędów w 60 s łącznie na proces, potem HTTP 429 do zwolnienia miejsca. Restart zeruje licznik / 6 failures per process in 60 s, then 429 until a slot opens. Reset on restart | Spowolnienie zgadywania / Slow guessing | Częściowo / Partial | Ograniczyć dostęp do panelu / Restrict access |
 | Sesje / Sessions | Bez terminu i limitu liczby. Token 32 B, 43 znaki. Wylogowanie zamyka bieżącą, zmiana hasła wszystkie / No TTL or count cap. Logout ends current session, password change invalidates all | Wygoda / Convenience | Nie / No | Wylogować się na współdzielonym sprzęcie / Sign out on shared devices |
 | Przeglądarka / Browser | JavaScript, Web Crypto, IndexedDB, pamięć witryny i ten sam profil oraz origin dla trwałości. Usunięcie danych traci dostęp / Same profile, origin and site storage for persistence. Clearing data loses access | Lokalny klucz sesji / Local session key | Tak / Yes | Zwykły profil HTTPS / Normal HTTPS profile |
@@ -112,5 +112,8 @@ Version 1.0.3. Yes means a technical or safety requirement in this design. No me
 | Usunięcie / Removal | --disable-protection pozostawia NUT, maskę i prywatny stan. Dla pełnego usunięcia od razu dodać --purge-nut / Default retains NUT, mask and state. Select purge directly | Celowa decyzja / Explicit scope | Tak / Yes | Przenieść klientów i kopie / Move clients and backups |
 | Pełne usunięcie / Purge | Tylko własne pakiety, bez nieznanych plików w /etc/nut i dowiązań w kontrolowanych ścieżkach, próba dpkg. APT tylko symuluje autoremove / Ownership and dependency checks, no global autoremove | Ochrona systemu / System safety | Tak / Yes | Sprawdzić programy spoza APT / Check manually deployed software |
 | Zależności / Dependencies | Nowe pakiety z ewidencji od 1.0.2 i zbędne wg APT. Wyłączone sudo, openssl, pve-*, proxmox-* / Tracked new unused packages only, system tools excluded | Unikanie szkód / Prevent damage | Tak / Yes | Zachować niepewne zasoby / Retain unverified resources |
+| USB udev | 62-nut-usbups.rules, VID/PID, MODE i GROUP nut. Oczekiwanie 30 s / Exact packaged pairs and mode, settle timeout 30 s | Brak szerokich uprawnień / Narrow access | Tak / Yes | Sprawdzić reguły lokalne / Check overrides |
+| USB po aktualizacji / USB upgrade | Tylko zarejestrowana instancja w bieżącym rozruchu. Brak danych historycznych 1.0.3 / Current boot and verified instance only, no retroactive ownership | Ochrona obcych urządzeń / Protect unrelated nodes | Tak / Yes | Zachować ewidencję / Keep ownership records |
+| Konto pnc / pnc account | UID i GID 1–999, nologin, własna grupa, skan plików do 120 s / Private group, ownership scan up to 120 s | Ochrona zasobów wspólnych / Shared resources | Tak / Yes | Po usunięciu konfliktu ponowić pełne usunięcie / Retry purge after resolving conflict |
 | Konto nut / nut identity | Potwierdzone UID i GID 1–999, /var/lib/nut, powłoka nologin lub false, bez współdzielenia. Puste /run/nut i upssched. Skan find do 120 s. Pozostałości lub niepewność → kod 2 / Verified account, empty runtime paths, incomplete verification or leftovers return 2 | Nie usuwać cudzych danych / Preserve external data | Tak / Yes | Sprawdzić ostrzeżenie, nie wymuszać / Review warning, never force |
 | Symulator / Demo | Jedna lokalna instancja, HTTPS 127.0.0.1:8099, .demo, OL lub OB i 0–100%, bez rzeczywistego wyłączenia / Single local instance, no real shutdown | Izolacja / Isolation | Tak / Yes | Nie traktować jako test sprzętu / Not hardware evidence |

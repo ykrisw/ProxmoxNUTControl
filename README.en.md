@@ -1,4 +1,4 @@
-# ProxmoxNUTControl 1.0.3
+# ProxmoxNUTControl 1.0.4
 
 [Limits and recommendations](LIMITS.md) · Author Krzysztof Wojciechowski · [MIT License](LICENSE)
 
@@ -7,6 +7,8 @@
 Test on an isolated standalone Proxmox VE 9 lab host before deployment. Keep a local console and independent power protection available. No container, VM or public repository is required. Do not use on a cluster or existing third-party NUT installation. There is no import or migration of unmanaged NUT.
 
 ## Administrator password
+
+In **Settings**, enter your current password and the new password twice, then select **Change password**. Sign in again. This invalidates all earlier sessions. If locked out, run `./manage.sh password` as root in the installer directory in PVE Shell and enter the new password twice.
 
 Enter the same nonempty password twice during installation. Even one character is accepted. Spaces are significant. There are no complexity rules. The existing maximum is 256 characters. Short passwords are easy to guess. Use a long unique password and restrict access to the administrator workstation. Run `./manage.sh password` as root from the installer directory to change it and invalidate existing sessions. Upgrading does not require a password change.
 
@@ -26,14 +28,14 @@ Use the upgrade procedure for an existing ProxmoxNUTControl deployment.
 After downloading both files from GitHub, restore the spaces in their names. In the download directory run
 
 ```bash
-mv -n ProxmoxNUTControl.1.0.3.tar.gz "ProxmoxNUTControl 1.0.3.tar.gz"
-mv -n ProxmoxNUTControl.1.0.3.tar.gz.sha256 "ProxmoxNUTControl 1.0.3.tar.gz.sha256"
+mv -n ProxmoxNUTControl.1.0.4.tar.gz "ProxmoxNUTControl 1.0.4.tar.gz"
+mv -n ProxmoxNUTControl.1.0.4.tar.gz.sha256 "ProxmoxNUTControl 1.0.4.tar.gz.sha256"
 ```
 
-Use a clean node with active pve-guests, working Debian and PVE package sources, a fixed private IPv4 address and no other UPS shutdown manager. Inspect package changes before installation. Obtain `ProxmoxNUTControl 1.0.3.tar.gz` and `ProxmoxNUTControl 1.0.3.tar.gz.sha256`. The checksum applies only to the attached installer. Verify it using `sha256sum -c "ProxmoxNUTControl 1.0.3.tar.gz.sha256"` alongside the checksum file. Stop on any mismatch. Extract to an empty root-controlled directory on the host. Run as root. Substitute the archive path, host IP, HTTPS port and administrator workstation CIDR.
+Use a clean node with active pve-guests, working Debian and PVE package sources, a fixed private IPv4 address and no other UPS shutdown manager. Inspect package changes before installation. Obtain `ProxmoxNUTControl 1.0.4.tar.gz` and `ProxmoxNUTControl 1.0.4.tar.gz.sha256`. The checksum applies only to the attached installer. Verify it using `sha256sum -c "ProxmoxNUTControl 1.0.4.tar.gz.sha256"` alongside the checksum file. Stop on any mismatch. Extract to an empty root-controlled directory on the host. Run as root. Substitute the archive path, host IP, HTTPS port and administrator workstation CIDR.
 
 ```bash
-tar -xzf "/root/ProxmoxNUTControl 1.0.3.tar.gz" --strip-components=1
+tar -xzf "/root/ProxmoxNUTControl 1.0.4.tar.gz" --strip-components=1
 ./manage.sh check
 apt-get -s install nut-server nut-client nut-snmp python3-flask gunicorn sudo openssl
 ./manage.sh install --clean-host 192.168.10.20 8443 192.168.10.50/32
@@ -106,7 +108,7 @@ The guard runs independently of the panel. Its outage timer survives service res
 
 In Diagnostics, create a backup before changing configuration. Each backup replaces `/var/lib/pnc/backup.json`. Restore validates and reapplies the configuration. It does not restore the panel password, certificate or logs. Secure an off-host copy of /var/lib/pnc, /etc/nut and /etc/pnc including secrets and private keys. Keep the prior installer.
 
-To upgrade from 1.0.2 to 1.0.3, extract the new archive in a separate directory. Check all UPS units are online on mains and resolve any remote FSD first. During a maintenance window run as root:
+To upgrade from 1.0.3 to 1.0.4, extract the new archive in a separate directory. Check all UPS units are online on mains and resolve any remote FSD first. During a maintenance window run as root:
 
 ```bash
 ./manage.sh fingerprint
@@ -132,3 +134,11 @@ After full removal verify `./manage.sh check`, remove obsolete firewall rules an
 ### Full removal check
 
 Exit code 0 indicates completion. Exit code 2 accompanied by a NUT resource warning means the application was removed but accounts or directories need review. Check ownership and other services before manual action. See [limits](LIMITS.md).
+
+## USB and cleanup recovery
+
+Connect the UPS before or after installation. The installer refreshes udev rules for VID/PID pairs in the NUT package and checks read/write access as nut. Use wizard detection, verify the model and driver, save and check readings. A local USB UPS works without network clients. Correct the reported issue and retry without refreshing the page. For access errors inspect local udev overrides and the reported device node. Never use chmod 777.
+
+Keep the installer directory for removal. After stopping services and purging packages, full removal restores recorded permissions on verified USB instances, then checks accounts, groups and empty directories. Exit 2 indicates incomplete verification or retained resources. Review the reported file, PID or changed permissions and repeat `./manage.sh uninstall --disable-protection --purge-nut` once the conflict is resolved. Keep /var/lib/pnc and /run/pnc-usb intact. If APT stopped before package ownership was confirmed, check `dpkg --audit` and resume the original installation. After removal run `./manage.sh check`.
+
+An upgrade cannot reconstruct unrecorded USB changes made by 1.0.3. A device already assigned to nut before upgrade can prevent group removal. Review the reported path and avoid forcing ownership changes.

@@ -9,6 +9,7 @@ state=/var/lib/pnc
 admin=/etc/pnc/admin
 units=/etc/systemd/system
 rule=/etc/sudoers.d/pnc
+usb_rule=/etc/udev/rules.d/61-pnc-usb.rules
 services=(pnc-tls.timer pnc-tls.service pnc-web.service pnc-guard.service pnc-recover.service pnc-repair.service pnc-link.service)
 network=nut-server.service.d/pnc-network.conf
 driver=nut-driver@.service.d/pnc-driver.conf
@@ -20,10 +21,10 @@ platform(){
   [[ ! -e /etc/killpower && ! -L /etc/killpower ]] || fail "Unsafe NUT powerdown flag"
   [[ ! -e /etc/pve/corosync.conf ]] || fail 'Standalone nodes only'
   systemctl is-active --quiet pve-guests || fail 'pve-guests is inactive'
-  for path in nut_cleanup.py app.py control.py lan.py bridge.py templates/index.html static/{app.js,style.css} systemd/pnc-{network,driver}.conf systemd/pnc-{guard,web,recover,repair,link,tls}.service systemd/pnc-tls.timer; do
+  for path in nut_usb.py systemd/61-pnc-usb.rules nut_cleanup.py app.py control.py lan.py bridge.py templates/index.html static/{app.js,style.css} systemd/pnc-{network,driver}.conf systemd/pnc-{guard,web,recover,repair,link,tls}.service systemd/pnc-tls.timer; do
     [[ -s $path ]] || fail "Missing $path"
   done
-  /usr/bin/python3 -I -c 'import ast,pathlib; [ast.parse(pathlib.Path(f).read_text()) for f in ("app.py","control.py","bridge.py","lan.py")]'
+  /usr/bin/python3 -I -c 'import ast,pathlib; [ast.parse(pathlib.Path(f).read_text()) for f in ("app.py","control.py","bridge.py","lan.py","nut_usb.py","nut_cleanup.py")]'
 }
 resume_check(){
   local path line account ports
@@ -107,6 +108,12 @@ rollback(){
   trap - ERR
   echo 'Update failed. Restoring previous version.' >&2
   systemctl stop pnc-web || true
+  if [[ -f $snapshot/new-usb && -f $state/usb-owned ]]; then
+    usb_remove
+    rm -f "$base/nut_usb.py"
+    # Keep ownership evidence if an event ran before the failed update.
+    if [[ ! -d /run/pnc-usb ]]; then rm -f "$state/usb-owned"; fi
+  fi
   cp -a "$snapshot/app/." "$base/"
   cp -a "$snapshot/rule" "$rule"
   for unit in "${assets[@]}"; do
@@ -197,7 +204,10 @@ purge_check(){
 }
 purge_nut(){
   local path name
-  systemctl stop nut-driver-enumerator.path nut.target nut-server.service nut-driver.target
+  if [[ ! -f $state/nut-stopped ]]; then
+    systemctl stop nut-driver-enumerator.path nut.target nut-server.service nut-driver.target
+    touch "$state/nut-stopped"
+  fi
   systemctl unmask nut-monitor.service
   for path in "$units"/nut-driver.target.wants/nut-driver@*.service; do
     [[ -L $path ]] || continue
@@ -215,14 +225,68 @@ purge_nut(){
     rmdir /etc/nut
   fi
 }
+usb_install(){
+  [[ ! -L $usb_rule && ! -L /run/pnc-usb ]] || fail 'Unexpected USB symlink'
+  if [[ ! -f $state/usb-owned && ( -e $usb_rule || -e /run/pnc-usb ) ]]; then
+    fail "Conflict: $usb_rule or /run/pnc-usb"
+  fi
+  if [[ -e $usb_rule ]]; then
+    cmp -s systemd/61-pnc-usb.rules "$usb_rule" || fail "Modified rule: $usb_rule"
+  fi
+  touch "$state/usb-owned"
+  install -d -m755 "$base"
+  install -m644 nut_usb.py "$base/"
+  install -D -m644 systemd/61-pnc-usb.rules "$usb_rule"
+  udevadm control --reload-rules
+}
+usb_remove(){
+  [[ -f $state/usb-owned ]] || return 0
+  if [[ -f $usb_rule ]]; then
+    cmp -s systemd/61-pnc-usb.rules "$usb_rule" || fail "Modified rule: $usb_rule"
+    rm -f "$usb_rule"
+  fi
+  udevadm control --reload-rules
+  udevadm settle --timeout=30
+}
+# Verify with the evidence still in place. Retrying never requires the web service.
+finish_purge(){
+  local rc=0
+  [[ ! -L /run/pnc-usb ]] || fail "Unexpected symlink: /run/pnc-usb"
+  if [[ -f $state/usb-owned ]]; then
+    /usr/bin/python3 -I nut_usb.py restore || rc=2
+  fi
+  /usr/bin/python3 -I nut_cleanup.py pnc-purge || rc=2
+  if (( rc == 0 )); then /usr/bin/python3 -I nut_cleanup.py purge || rc=2; fi
+  if (( rc )); then
+    echo 'PNC: wymagane sprawdzenie / cleanup requires review. Retry: ./manage.sh uninstall --disable-protection --purge-nut' >&2
+    exit 2
+  fi
+  systemctl reset-failed nut-server.service nut-monitor.service nut-driver-enumerator.service 2>/dev/null || true
+  check_install final
+  if [[ -f $state/usb-owned ]]; then
+    [[ ! -e $usb_rule ]] || fail "Unexpected rule: $usb_rule"
+    local record
+    for record in /run/pnc-usb/*.json; do
+      [[ -e $record ]] || continue
+      [[ ${record##*/} =~ ^[0-9a-f]{64}\.json$ && -O $record && ! -L $record ]] || fail "Unknown USB record: $record"
+    done
+    rm -f /run/pnc-usb/*.json
+    if [[ -d /run/pnc-usb ]]; then rmdir /run/pnc-usb; fi
+  fi
+  rm -rf "$state"
+  rm -f /run/pnc-manage.lock
+  echo 'No conflict detected'
+}
 check_install(){
   local path
   platform
-  if [[ -f $state/installing || -f $state/owned ]]; then
+  if [[ ${1:-} != final && ( -f $state/installing || -f $state/owned ) ]]; then
     resume_check
   else
+    [[ ! -e $usb_rule && ! -L $usb_rule ]] || fail "Conflict: $usb_rule"
     if conflict; then fail 'NUT, service or port conflict. No migration or overwrite.'; fi
     for path in "$units/$network" "$units/$driver" "$base" "$state" /var/lib/pnc-sessions /etc/pnc "$rule" "$units"/pnc-{web,guard,recover,repair,link,tls}.service "$units/pnc-tls.timer"; do
+      if [[ ${1:-} == final && $path == "$state" ]]; then continue; fi
       [[ ! -e $path && ! -L $path ]] || fail "Conflict: $path"
     done
     if getent passwd pnc >/dev/null || getent group pnc >/dev/null; then fail 'Account conflict'; fi
@@ -230,6 +294,7 @@ check_install(){
 }
 case ${1:-} in
  check|install)
+  [[ ! -f $state/purging ]] || fail "Finish pending purge first"
   check_install
   if [[ $1 == check ]]; then echo 'No conflict detected'; exit 0; fi
   [[ ${2:-} == --clean-host ]] || fail 'Confirm with --clean-host'
@@ -239,20 +304,23 @@ case ${1:-} in
   else
     /usr/bin/python3 -I lan.py check "${@:3}"
   fi
-  track_nut=no
   apt-get update
   if [[ ! -d $state ]]; then
     staging=$(mktemp -d "$state.tmp.XXXXXX")
     touch "$staging/installing"
     mv -T "$staging" "$state"
     /usr/bin/python3 -I nut_cleanup.py before
-    track_nut=yes
   else
     touch "$state/installing"
   fi
+  usb_install
   install_packages nut-server nut-client python3-flask gunicorn sudo openssl
+  echo 'nut-server nut-client' > "$state/managed-nut"
+  if [[ ! -f $state/nut-recorded ]]; then
+    /usr/bin/python3 -I nut_cleanup.py after
+    touch "$state/nut-recorded"
+  fi
   install_snmp
-  if [[ ${track_nut:-} == yes ]]; then /usr/bin/python3 -I nut_cleanup.py after; fi
   command -v upsdrvsvcctl >/dev/null || fail 'NUT 2.8 required'
   systemctl mask --now nut-monitor.service
   systemctl enable nut.target nut-driver.target nut-driver-enumerator.service nut-server.service
@@ -260,10 +328,11 @@ case ${1:-} in
     touch "$state/creating-user"
     useradd --system --user-group --no-create-home --shell /usr/sbin/nologin pnc
   fi
+  /usr/bin/python3 -I nut_cleanup.py pnc-record
   install -d -m750 -g pnc /etc/pnc
   deploy
   touch "$state/owned"
-  echo 'nut-server nut-client' > "$state/managed-nut"
+  /usr/bin/python3 -I nut_usb.py activate
   if [[ ! -s $admin ]]; then
     /usr/bin/python3 -I "$base/lan.py" configure "${@:3}"
     password
@@ -279,7 +348,25 @@ case ${1:-} in
   rm -f "$state/installing" "$state/creating-user"
   ;;
  update|password|uninstall|lan|fingerprint|restore-tls|renew-tls)
-  [[ -f $state/owned && ! -L $base && -d $base ]] || fail 'Installation not owned by PNC'
+  [[ ! -L $state && ! -L $base && -O $state ]] || fail 'Unsafe installation paths'
+  if [[ -f $state/purging ]]; then
+    [[ $* == 'uninstall --disable-protection --purge-nut' ]] || fail 'Finish pending purge first'
+    if [[ -f $state/files-removed ]]; then finish_purge; exit 0; fi
+  elif [[ $* == 'uninstall --disable-protection --purge-nut' && -f $state/installing && ! -f $state/owned ]]; then
+    resume_check
+    if [[ ! -f $state/managed-nut ]]; then
+      if [[ -s $state/new-packages || -e /etc/nut ]]; then
+        fail 'Partial APT installation. Resume original install to verify packages before purge.'
+      fi
+      usb_remove
+      if [[ -f $state/usb-owned ]]; then rm -f "$base/nut_usb.py"; rmdir "$base"; fi
+      touch "$state/purging" "$state/files-removed"
+      finish_purge
+      exit 0
+    fi
+  else
+    [[ -f $state/owned && -d $base ]] || fail 'Installation not owned by PNC'
+  fi
   if [[ -f /etc/pnc/tls.pending ]]; then
     /usr/bin/python3 -I "$base/lan.py" recover
     systemctl restart pnc-web
@@ -314,6 +401,7 @@ case ${1:-} in
       fi
       /usr/bin/python3 -I control.py preflight
       install_snmp
+      /usr/bin/python3 -I nut_cleanup.py pnc-record
       snapshot=$(mktemp -d "$state/update.XXXXXX")
       cp -a "$base" "$snapshot/app"
       cp -a "$rule" "$snapshot/rule"
@@ -322,6 +410,9 @@ case ${1:-} in
       done
       set -E
       trap rollback ERR
+      if [[ ! -f $state/usb-owned ]]; then touch "$snapshot/new-usb"; fi
+      usb_install
+      /usr/bin/python3 -I nut_usb.py activate
       systemctl stop pnc-web
       /usr/bin/python3 -I control.py preflight
       deploy
@@ -337,9 +428,12 @@ case ${1:-} in
       [[ ${2:-} == --disable-protection ]] || fail 'Confirm with --disable-protection'
       [[ ! -e $state/pending.json ]] || fail 'Recover configuration first'
       [[ $# == 2 || ( $# == 3 && $3 == --purge-nut ) ]] || fail 'Unknown uninstall option'
-      if [[ ${3:-} == --purge-nut ]]; then purge_check; fi
-      systemctl stop pnc-web
-      /usr/bin/python3 -I control.py preflight || { systemctl start pnc-web; fail 'Confirm mains power and UPS connectivity before uninstall'; }
+      if [[ ${3:-} == --purge-nut && ! -f $state/packages-removed ]]; then purge_check; fi
+      if [[ ! -f $state/purging ]]; then
+        if [[ -f $units/pnc-web.service ]]; then systemctl stop pnc-web; fi
+        /usr/bin/python3 -I control.py preflight || { systemctl start pnc-web; fail 'Confirm mains power and UPS connectivity before uninstall'; }
+        if [[ ${3:-} == --purge-nut ]]; then touch "$state/purging"; fi
+      fi
       if [[ -f $units/pnc-link.service ]]; then
         systemctl disable --now pnc-link
         if [[ -f $state/routes && ${3:-} != --purge-nut ]]; then
@@ -352,12 +446,20 @@ case ${1:-} in
         systemctl stop pnc-tls.service
         systemctl clean --what=state pnc-tls.timer
       fi
-      systemctl disable --now pnc-web pnc-guard
-      systemctl clean --what=state pnc-web
-      systemctl stop pnc-repair.service pnc-recover.service
-      if [[ ${3:-} == --purge-nut ]]; then purge_nut; fi
+      for unit in pnc-web pnc-guard; do
+        if [[ -f $units/$unit.service ]]; then systemctl disable --now "$unit"; fi
+      done
+      if [[ -f $units/pnc-web.service ]]; then systemctl clean --what=state pnc-web; fi
+      for unit in pnc-repair pnc-recover; do
+        if [[ -f $units/$unit.service ]]; then systemctl stop "$unit"; fi
+      done
+      if [[ ${3:-} == --purge-nut && ! -f $state/packages-removed ]]; then
+        purge_nut
+        touch "$state/packages-removed"
+      fi
+      usb_remove
       if [[ -f $units/pnc-recover.service ]]; then systemctl disable pnc-recover; fi
-      rm -f "$units/$network" "$units/$driver" "$rule" "$units"/pnc-{web,guard,recover,repair,link,tls}.service "$units/pnc-tls.timer" "$admin" "$state/owned"
+      rm -f "$units/$network" "$units/$driver" "$rule" "$units"/pnc-{web,guard,recover,repair,link,tls}.service "$units/pnc-tls.timer" "$admin"
       rmdir "$units/nut-driver@.service.d" "$units/nut-server.service.d" 2>/dev/null || true
       rm -f /etc/pnc/{server.crt,server.key,lan.env,ca.crt,tls.pending,tls.backup,tls.error}
       rm -f "$rule.tmp" /etc/pnc/.tls-????????
@@ -366,23 +468,15 @@ case ${1:-} in
         rm -f "$path"/{server.crt,server.key,lan.env}
         rmdir "$path"
       done
-      rmdir /etc/pnc
+      if [[ -d /etc/pnc ]]; then rmdir /etc/pnc; fi
       rm -rf "$base"
-      userdel pnc
       systemctl daemon-reload
       if [[ ${3:-} == --purge-nut ]]; then
-        cleanup_status=0
-        /usr/bin/python3 -I nut_cleanup.py purge || cleanup_status=$?
-        rm -rf "$state"
-        systemctl reset-failed nut-server.service nut-monitor.service nut-driver-enumerator.service 2>/dev/null || true
-        check_install
-        rm -f /run/pnc-manage.lock
-        if (( cleanup_status != 0 )); then
-          echo 'PNC removed. NUT resource check requires review.' >&2
-          exit "$cleanup_status"
-        fi
-        echo 'No conflict detected'
+        touch "$state/files-removed"
+        finish_purge
       else
+        /usr/bin/python3 -I nut_cleanup.py pnc-purge
+        rm -f "$state/owned"
         echo 'Protection removed. NUT, its monitor mask and private configuration backups retained.'
       fi
       ;;

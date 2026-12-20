@@ -1,3 +1,35 @@
+# ProxmoxNUTControl 1.0.4
+
+Baza v1.0.3 (21e6ec9d56115d5a36efda6739b6cb0fd1c8321c). Gałąź release-1.0.4. Przygotowano do zatwierdzenia. Wyniki poniżej dotyczą środowiska izolowanego poza PVE.
+
+| Próba | Wynik | Co sprawdzono |
+|---|---|---|
+| Python unittest | 154/154 OK | 137 poprzednich przypadków, 15 w test_104.py i 2 dodatkowe scenariusze instalatora. Łącznie 16 testów test_manage. Pozostałe wiersze opisują zakres lub osobne próby, bez doliczania do 154. |
+| USB | OK, symulacja | Kilka urządzeń, obce VID/PID, zdarzenia przed i po instalacji, zmiana numeru, boot ID, zmiana tożsamości, obca zmiana praw, otwarty deskryptor, brak dostępu, niepotwierdzony zapis i ponowienie po zmianie grupy. Symulowane sysfs, właściciele i polecenia systemowe |
+| Reguły | OK | udevadm verify dla 61-pnc-usb.rules. Odczyt rzeczywistej reguły 62 z pakietu Debiana 13, 124 różne pary, 0463:ffff i tryb 0664. Bez zdarzeń na fizycznym USB |
+| Konta i katalogi | OK, symulacja | Kontrola tożsamości nut i pnc, grup, współdzielenia, procesów, własności plików, pustych katalogów i zachowania ewidencji. Brak operacji na kontach hosta |
+| Cykl instalacji | OK, symulacja | Instalacja, przerwanie przy APT, haśle i gotowości, wznowienie lub wycofanie, przerwanie dpkg, konflikt przy sprzątaniu, ponowienie purge i reinstalacja. Skrypty w katalogach tymczasowych, atrapy PVE, APT, systemd i udev |
+| Przejście z tagu v1.0.3 | OK, symulacja | Osobna próba ze starym instalatorem, wymuszona awaria restartu, rollback, update, porównanie danych konfiguracyjnych i TLS bajt po bajcie, purge, check, reinstalacja |
+| Panel i hasło | OK | Weryfikacja obecnego hasła, powtórzenie, granice, sesje, kontrola żądania, limit prób, uprawnienia pliku z symulacją zmiany właściciela. Brak testu sudo na PVE |
+| Firefox i Chromium | 2/2 OK | Rzeczywiste przeglądarki headless, lokalny Gunicorn HTTPS i ostrzeżenie certyfikatu, logowanie, PL/EN, błędne obecne hasło, zmiana i ponowne logowanie. Środowisko testowe z ograniczoną izolacją przeglądarek |
+| Firefox | 5/5 OK | Kreator i ponowienie zapisu bez utraty pól, trwałość sesji, motywy, języki, widoki 390 i 1280 px, zegar, urządzenia i typy połączeń. Dane symulowane |
+| test-nut.sh | PASS | Procesy NUT 2.8.1 i symulowane źródła. 21 klientów, secondary, QNAP, odmowa INSTCMD, aliasy, FSD, utrata i powrót |
+| integration_multi.py | PASS | 6 sterowników, 8 klientów, symulowane RS-232, NIS, SNMPv2c/v3, izolacja QNAP/DSM, dwa FSD i utrata źródła |
+| HTTPS i ochrona | OK w regresji | OpenSSL, certyfikat 10-letni, odnowienie, wygaśnięcie, własna para, przywracanie. OB/OL/LB, progi, liczniki, odwołanie, brak danych, FSD. Sterowanie usługami i zamknięcie symulowane |
+| Analiza statyczna | OK | ShellCheck, node --check, test_status.js PL/EN, git diff --check |
+
+## Przegląd i ograniczenia
+
+- W 1.0.3 brakowało ponownego zastosowania reguły i danych do odtworzenia praw po usunięciu pakietów. W 1.0.4 obserwator zapisuje atrybuty przed i po zdarzeniu. Instalator odświeża wyłącznie dopasowane węzły. W teście wykryto i poprawiono fałszywe uznanie własnego deskryptora za zajęte urządzenie.
+- Odtworzenie dotyczy tylko udokumentowanych zmian. Brak historii sprzed aktualizacji, lokalne nadpisania reguł, niedostępne systemy plików, przekroczenie czasu skanu lub współdzielenie mogą zablokować czyszczenie. Ponów po wyjaśnieniu przyczyny. Przy niepotwierdzonym częściowym APT najpierw wznów instalację. Nie sprawdzono twardego zaniku zasilania w dowolnej instrukcji skryptu.
+- Przejrzano instalację i zależności, jednostki i maski, uprawnienia RPC, zapis hasła, TLS, kopie, katalogi tymczasowe, ścieżki błędów i odzyskiwania. Nie rozszerzono reguły sudo. Brak zmian w zaporze, sieci, logice ochrony i routingu FSD. Dostęp z LAN zależy od reguł administratora. Lokalny odczyt nie wymaga HA ani NAS.
+- Nie wykonano bieżącej próby na PVE, z fizycznym UPS-em, prawdziwym restartem hosta, zaporą PVE, sprzętowymi klientami ani wyłączeniem urządzeń. Istotna pozostała próba to cykl USB i deinstalacji na izolowanym PVE opisany w LAB-PVE9.md. Wcześniejsze wyniki fizyczne dotyczą wyłącznie wymienionych tam wersji.
+- Przed publikacją repozytorium prywatne zawierało zdalnie main i v1.0.3. Po zatwierdzeniu i weryfikacji pobranych plików do usunięcia będą wydanie i oba załączniki 1.0.3, tag v1.0.3 oraz pomocnicza gałąź po włączeniu do main. W chwili kontroli GitHub Actions zwróciło 0 uruchomień, 0 artefaktów i 0 pamięci podręcznych.
+
+**English summary.** 154 Python tests passed. Both NUT integrations, browser checks, rule validation and the simulated upgrade, rollback, removal and reinstall passed. Real browser and NUT processes used simulated UPS sources. USB ownership, accounts, host services and package operations were simulated. Validate USB and purge on isolated PVE hardware. No production access or release publication.
+
+---
+
 # ProxmoxNUTControl 1.0.3
 
 Baza programu to tag v1.0.2, commit 8a8bea23d76ca36972dc72355b7c19c1835c9d13. Gałąź robocza wychodzi z main 77ee144 z późniejszą korektą dokumentacji. [Ograniczenia i zalecenia PL/EN](LIMITS.md).

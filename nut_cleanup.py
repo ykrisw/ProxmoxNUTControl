@@ -14,6 +14,61 @@ RUN = Path("/run/nut")
 PROC = Path("/proc")
 
 
+PNC_RECORD = LEDGER.with_name("pnc-ownership.json")
+
+
+def pnc_identity():
+    result = {}
+    for key, fn in (("user", pwd.getpwnam), ("group", grp.getgrnam)):
+        try:
+            result[key] = list(fn("pnc"))
+        except KeyError:
+            result[key] = None
+    return result
+
+
+def record_pnc():
+    if not PNC_RECORD.exists():
+        current = pnc_identity()
+        if not current["user"] or not current["group"]:
+            raise ValueError("pnc: missing user or group")
+        atomic(PNC_RECORD, current)
+
+
+def purge_pnc():
+    current = pnc_identity()
+    if not any(current.values()):
+        return
+    saved = json.loads(PNC_RECORD.read_bytes())
+    user, group = saved["user"], saved["group"]
+    uid, gid = user[2:4]
+    if (not 0 < uid < 1000 or not 0 < gid < 1000 or group[2] != gid or group[3]
+            or user[6] != "/usr/sbin/nologin"
+            or any(val and val != saved[k] for k, val in current.items())):
+        raise ValueError("pnc: changed or shared account / zmienione lub współdzielone konto")
+    if any(p.pw_name != "pnc" and (p.pw_uid == uid or p.pw_gid == gid)
+           for p in pwd.getpwall()) or any(g.gr_name != "pnc" and
+           (g.gr_gid == gid or "pnc" in g.gr_mem) for g in grp.getgrall()):
+        raise ValueError("pnc: shared UID/GID or group membership")
+    if referenced(uid, gid, "pnc") or busy(uid, gid, "pnc") or current != pnc_identity():
+        raise ValueError("pnc: still referenced or identity changed")
+    if current["user"]:
+        subprocess.run(["userdel", "pnc"], check=True)
+    if current["group"] and pnc_identity()["group"] == group:
+        subprocess.run(["groupdel", "pnc"], check=True)
+    if any(pnc_identity().values()):
+        raise ValueError("pnc: account or group remains")
+
+
+def atomic(path, data):
+    import tempfile
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as out:
+        out.write(json.dumps(data).encode())
+        out.flush()
+        os.fsync(out.fileno())
+    os.replace(out.name, path)
+
+
 def lookup(fn):
     try:
         return list(fn("nut"))
@@ -41,12 +96,11 @@ def record(stage):
     else:
         data = json.loads(LEDGER.read_text())
     data[stage] = inventory()
-    with LEDGER.open("x" if stage == "before" else "w") as out:
-        os.fchmod(out.fileno(), 0o600)
-        json.dump(data, out)
+    atomic(LEDGER, data)
 
 
-def busy(uid, gid):
+def busy(uid, gid, name="nut"):
+    runtime = str(RUN) if name == "nut" else "/run/pnc-guard"
     for process in PROC.iterdir():
         if not process.name.isdigit():
             continue
@@ -56,13 +110,15 @@ def busy(uid, gid):
                     field, _, values = line.partition(":")
                     if field in ("Uid", "Gid", "Groups"):
                         if str(uid if field == "Uid" else gid) in values.split():
+                            print(f"{name}: PID {process.name}, {field}", file=sys.stderr)
                             return True
             for link in (process / "cwd", process / "root", *(process / "fd").iterdir()):
                 try:
                     target = os.readlink(link)
                 except FileNotFoundError:
                     continue
-                if target == str(RUN) or target.startswith(str(RUN) + "/"):
+                if target == runtime or target.startswith(runtime + "/"):
+                    print(f"{name}: PID {process.name}, {target}", file=sys.stderr)
                     return True
         except FileNotFoundError:
             if process.exists():
@@ -78,17 +134,18 @@ CONFIG = ("/etc/systemd", "/usr/lib/systemd/system", "/run/systemd/system",
           "/var/spool/cron/crontabs", "/etc/supervisor")
 
 
-def referenced(uid, gid):
+def referenced(uid, gid, account="nut"):
     # Include mounted data and symlink ownership. Never follow symlinks.
     result = subprocess.run(
-        ["find", SCAN_ROOT, "(", "-path", "/proc", "-o", "-path", "/sys", ")",
+        ["find", SCAN_ROOT, "-ignore_readdir_race", "(", "-path", "/proc", "-o", "-path", "/sys", ")",
          "-prune", "-o", "!", "-path", str(RUN), "!", "-path", str(RUN / "upssched"),
          "(", "-uid", str(uid), "-o", "-gid", str(gid), ")", "-print", "-quit"],
-        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True, timeout=120)
+        stdout=subprocess.PIPE, check=True, timeout=120)
     if result.stdout:
+        print(f"{account}: UID/GID → {os.fsdecode(result.stdout).strip()}", file=sys.stderr)
         return True
     # Check inactive services, scheduled jobs and tmpfiles declarations too.
-    pattern = re.compile(rb"(?<![\w.-])(?:nut|/run/nut)(?![\w.-])")
+    pattern = re.compile(rb"(?<![\w.-])" + account.encode() + rb"(?![\w.-])")
     for base in CONFIG:
         for root, _, files in os.walk(base, onerror=walk_error):
             for name in files:
@@ -96,6 +153,7 @@ def referenced(uid, gid):
                 if stat.S_ISREG(path.lstat().st_mode):
                     if any(pattern.search(line) for line in path.read_bytes().splitlines()
                            if not line.lstrip().startswith(b"#")):
+                        print(f"{account}: {path}", file=sys.stderr)
                         return True
     return False
 
@@ -129,7 +187,7 @@ def cleanup(now, before, after):
             attrs = [after["dirs"][name][0], *attrs[1:]] if attrs[0] in (0, uid) else attrs
         if (attrs[:length] != after["dirs"].get(name, [])[:length]
                 or attrs[0] not in (0, uid) or attrs[1] != gid):
-            return "unverified runtime directory"
+            return f"unverified runtime directory: {name}"
     if referenced(uid, gid) or busy(uid, gid) or inventory() != now:
         return "files, configuration, processes or changed resources"
     if now["dirs"]:
@@ -167,8 +225,8 @@ def purge():
 def finish():
     try:
         reason = purge()
-    except (OSError, ValueError, KeyError, TypeError, IndexError, subprocess.SubprocessError):
-        reason = "incomplete verification or cleanup failure"
+    except (OSError, ValueError, KeyError, TypeError, IndexError, subprocess.SubprocessError) as exc:
+        reason = f"incomplete verification or cleanup failure: {exc}"
     try:
         left = remaining(inventory())
     except (OSError, ValueError):
@@ -183,7 +241,13 @@ def finish():
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "purge":
+    if sys.argv[1] in ("pnc-record", "pnc-purge"):
+        try:
+            (record_pnc if sys.argv[1] == "pnc-record" else purge_pnc)()
+        except (ValueError, KeyError, OSError, subprocess.SubprocessError) as exc:
+            print(f"pnc: {exc}", file=sys.stderr)
+            sys.exit(2)
+    elif sys.argv[1] == "purge":
         sys.exit(0 if finish() else 2)
     else:
         record(sys.argv[1])

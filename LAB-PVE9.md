@@ -1,8 +1,14 @@
-# ProxmoxNUTControl 1.0.3
+# ProxmoxNUTControl 1.0.4
 
-W tej wersji wykonano regresję automatyczną poza PVE. Poniższa procedura to plan laboratoryjny i historia poprzednich wersji. Nie wykonuj prób zaniku zasilania na produkcji. Nie ma potrzeby powtarzania wcześniejszych testów fizycznych z powodu zmiany minimalnej długości hasła. [Wyniki i zakres](TEST-REPORT.md)
+## PVE 9.3.1 — obserwacje użytkownika z 1.0.3
 
-Automated 1.0.3 regression ran outside PVE. The following lab procedure and historical results do not establish physical 1.0.3 coverage. No production outage drill is required for this password change.
+Fizyczny Eaton Ellipse PRO 0463:ffff podłączony przed instalacją pozostał root:root 0664. Ponowne wczytanie reguł, zdarzenie add i settle umożliwiły dostęp. Po purge pozostała grupa nut na węźle USB mimo ponownego wywołania udev. Użytkownik ręcznie przywrócił grupę, usunął puste katalogi /run/nut/upssched i /run/nut oraz konto i sprawdził grupę. Zgłosił czysty host.
+
+**1.0.4 wymaga jeszcze próby sprzętowej w izolowanym laboratorium.** Zapisz stat węzła przed instalacją, sprawdź wykrywanie i odczyty po instalacji z podłączonym UPS-em, po ponownym podłączeniu i restarcie. Przy pełnym usuwaniu sprawdź atrybuty właściwe dla bieżącej instancji, brak obu kont i grup, katalogów oraz reguły 61, następnie check i reinstalację. Nie wywołuj zaniku zasilania na produkcji.
+
+The physical evidence above concerns 1.0.3. USB access and cleanup in 1.0.4 were simulated. Validate cold installation, hotplug, reboot, node permissions and purge on an isolated host before deployment.
+
+## Historia / History
 
 # Próba na osobnym węźle laboratoryjnym PVE 9
 

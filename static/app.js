@@ -61,6 +61,10 @@ const errors={
   v3:'Sprawdź użytkownika i oba hasła SNMPv3. Hasło musi zawierać 8–128 znaków z zestawu A–Z a–z 0–9 _.!@$%+=:,-|Check the SNMPv3 user and both passwords. Use 8–128 characters from A–Z a–z 0–9 _.!@$%+=:,-',
   identity:'Wykryj każdy UPS USB osobno. Identyczne modele muszą mieć różne numery seryjne i sterownik z filtrami USB.|Detect each USB UPS separately. Identical models require unique serial numbers and a driver supporting USB filters.',
   assigned:'Najpierw przypisz klientów do innego UPS.|Reassign clients to another UPS first.',
+  password_length:'Wypełnij wszystkie pola. Każde hasło może mieć do 256 znaków.|Complete all fields. Each password can contain up to 256 characters.',
+  password_match:'Nowe hasła różnią się. Powtórz nowe hasło.|New passwords do not match. Repeat the new password.',
+  password_current:'Obecne hasło jest nieprawidłowe. Wpisz je ponownie.|Incorrect current password. Enter it again.',
+  usb_permission:'Konto nut nie ma dostępu do urządzenia USB. Sprawdź reguły udev i użyj aktualizacji instalatora, aby je odświeżyć.|The nut account cannot access a USB device. Check udev rules and run the installer update to refresh them.',
   login:'Nieprawidłowe hasło administratora.|Incorrect administrator password.',
   limit:'Zbyt wiele prób logowania. Odczekaj 00:01:00.|Too many login attempts. Wait 00:01:00.',
   denied:'Brak dostępu z tego adresu lub źródła.|Access denied for this address or origin.',
@@ -279,6 +283,8 @@ let current='home',editing=''
 function page(id){
   if(snapshot&&!snapshot.configured&&id!=='tools')id='setup'
   if(id!=='devices'){$('editor').hidden=true;$('clientPassword').value=''}
+  $('passwordForm').hidden=id!=='settings'
+  if(id!=='settings')$('passwordForm').reset()
   current=id
   const index=sections.indexOf(id)
   if(index>=0 && snapshot){
@@ -552,6 +558,21 @@ async function forget(){
   token=''
   try{await sessionStore('delete')}catch{}
   location.reload()
+}
+$('passwordForm').onsubmit=async e=>{
+  e.preventDefault()
+  if(busy)return
+  const form=e.currentTarget
+  const data=Object.fromEntries(new FormData(form))
+  if(Object.values(data).some(v=>!v||Array.from(v).length>256))return message(errors.password_length)
+  if(data.new!==data.repeat)return message(errors.password_match)
+  busy=true
+  revision++
+  polling=false
+  message('Trwa zmiana hasła…|Changing password…')
+  const response=await api('password',data)
+  busy=false
+  if(response?.changed){form.reset();await forget()}
 }
 $('login').onsubmit=async e=>{
   e.preventDefault()

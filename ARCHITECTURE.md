@@ -1,4 +1,4 @@
-# ProxmoxNUTControl 1.0.3
+# ProxmoxNUTControl 1.0.4
 Jedna instalacja obsługuje wiele źródeł i jeden niezależny węzeł PVE.
 Panel Gunicorn (konto pnc, HTTPS na prywatnym IPv4 i porcie z /etc/pnc/lan.env) przekazuje żądania JSON na stdin
 jednego programu sudo. Program waliduje dane ponownie, blokuje równoległe
@@ -41,3 +41,9 @@ Opisy kodów powstają w przeglądarce według [dokumentacji NUT](https://github
 Timer pnc-tls.timer uruchamia lan.py daily jako zadanie jednorazowe z blokadą /run/pnc-manage.lock wspólną z instalatorem i kopią TLS. Dla par generowanych lokalnie lan.env zawiera znacznik pochodzenia i skrót certyfikatu. Po odnowieniu pole PNC_RENEWED zapisuje czas UTC w sekundach Unix w tej samej transakcji i kopii. Plik tls.error zawiera stały tekst, a jego czas modyfikacji wskazuje ostatni błąd. W starszych instalacjach bez skrótu sprawdzane są znacznik, nazwa wystawcy i podmiotu oraz liczba certyfikatów. Certyfikaty własne pozostają pod kontrolą administratora.
 
 Przed zmianą plików zapisywany jest prywatny dziennik transakcji /etc/pnc/tls.pending. Wymiana każdego pliku używa os.replace oraz fsync. Po restarcie panelu test HTTPS wymaga właściwego IP, dokładnej zgodności certyfikatu i odpowiedzi aplikacji. Do czasu zatwierdzenia poprzednie pliki pozostają dostępne do cofnięcia operacji. ExecStartPre panelu odzyskuje przerwaną transakcję, jeśli blokady nie trzyma bieżąca operacja. Dane pary nie są przesyłane do przeglądarki w odpowiedzi API.
+
+## 1.0.4
+
+Reguła 61-pnc-usb uruchamia obserwację przed regułą 62 NUT oraz po przetworzeniu zdarzenia add/change. Uprawnienia nadaje udev. W /run/pnc-usb zapisywane są pierwotne i potwierdzone atrybuty. Klucz wiąże rozruch, ścieżkę i inode sysfs, VID/PID, skrót numeru seryjnego oraz urządzenie i inode w /dev. Po restarcie nowe węzły otrzymują osobną ewidencję. Odtwarzanie używa przypiętego deskryptora. Stan etapów deinstalacji i tożsamości kont pozostaje w /var/lib/pnc do weryfikacji.
+
+Zmiana hasła korzysta z kontroli sesji, pochodzenia żądania i limitu prób. Panel przekazuje dane na stdin istniejącego RPC. Proces uprzywilejowany blokuje równoległe operacje administracyjne, weryfikuje hasło i atomowo zapisuje nowy skrót root:pnc 0640. Poprzednie identyfikatory sesji przestają pasować.

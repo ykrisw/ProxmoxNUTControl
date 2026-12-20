@@ -6,8 +6,8 @@ Krzysztof Wojciechowski · [MIT](LICENSE) · gałąź `release-1.0.2`. Bazą jes
 
 | Próba | Wynik | Szczegóły |
 |---|---|---|
-| Python unittest | 122/122 OK | 108 dotychczasowych i 14 dodatkowych przypadków |
-| TLS i instalator | OK | 16 testów test_tls.py oraz cykl życia nowych jednostek i plików w test_manage.py. PVE, APT i sterowanie usługami zastąpiono atrapami |
+| Python unittest | 136/136 OK | 108 z 1.0.1 i 28 dodatkowych przypadków. Ostatni przebieg 19,072 s |
+| TLS i instalator | OK | Wśród 136 testów jest 16 z test_tls.py, 13 z test_manage.py i 13 z test_nut_cleanup.py. PVE, APT i sterowanie usługami zastąpiono atrapami |
 | Firefox 153.5.1 | 5/5 scenariuszy regresji OK | HTTPS, kreator, trwałe logowanie, przeładowanie Gunicorn, wylogowanie, PL/EN, motywy, zegar, 390 i 1280 px, 22 wiersze, przypisania UPS, formularze RS-232, SNMPv3 i NIS |
 | Firefox 153.5.1 i Chromium 156.0.8078.79 | 2/2 OK | Nowy certyfikat samopodpisany na prywatnym IP, ostrzeżenie przeglądarki, wyjątek dla witryny, logowanie i Diagnostyka PL/EN. Bez importowania CA i bez globalnego pomijania błędów TLS |
 | Symulator | OK | Gunicorn z certyfikatem dla 127.0.0.1 przyjął HTTPS i odrzucił HTTP. W tymczasowej kopii użyto wolnego portu 18099, bo 8099 był zajęty |
@@ -24,7 +24,13 @@ Krzysztof Wojciechowski · [MIT](LICENSE) · gałąź `release-1.0.2`. Bazą jes
 - Rzeczywiste apt-mark i apt-get w trybie symulacji ze sztuczną bazą ośmiu pakietów wskazały nieużywaną bibliotekę i zachowały bibliotekę wymaganą przez inny pakiet. Nie usuwano pakietów systemu. Nie wykonuje się globalnego autoremove. APT nie wykrywa programów spoza bazy pakietów. Przy aktualizacji z 1.0.1 wcześniejsze zależności bez ewidencji pozostają.
 - Ponownie wykonano testy Pythona, integracje NUT, scenariusze przeglądarek, ShellCheck i testy statusów. Próby z parą z tagu 1.0.1 i sprawdzenie jednostek pochodzą z poprzedniego etapu prac nad 1.0.2.
 
-**English summary.** All 122 Python tests passed, including 16 HTTPS tests. Real OpenSSL and HTTPS, Firefox and Chromium with site exceptions, and real NUT processes with simulated sources were exercised. The upgrade from the tagged installer, purge, service operations and timer state used an isolated test harness. No real PVE install, reboot or hardware shutdown was performed for 1.0.2. At deployment verify the fingerprint, Diagnostics and the next timer run.
+### Kontrola pozostałości NUT
+
+Ostatnia poprawka dodała 14 przypadków do wcześniejszych 122. Ponownie uruchomiono pełny zestaw Python i ShellCheck dla manage.sh. Wyniki przeglądarek i integracji NUT powyżej pochodzą z poprzedniego etapu 1.0.2.
+
+- Sprawdzono rejestr przed instalacją pakietów i po niej, identyfikatory kont, zmianę katalogu, restart, dowiązanie, niepusty katalog, procesy, otwarte deskryptory, współdzielenie grupy, niepełny skan, brak ewidencji i końcową weryfikację. Rzeczywisty find uruchomiono w katalogu tymczasowym. Przetestowano też rozpoznawanie odwołania w nieaktywnej jednostce systemd.
+- Konta, usuwanie użytkownika i grupy oraz procesy NUT były symulowane. Nie wykonywano pełnej deinstalacji na rzeczywistym PVE. Testy nie potwierdzają wykrywania wszystkich niestandardowych aplikacji ani zasobów niedostępnych z przestrzeni montowań hosta.
+- Gdy pozostają zasoby, w tym przy braku dowodu własności, pełna deinstalacja zgłasza ostrzeżenie i kod 2 zamiast potwierdzenia czystego stanu. Obejmuje to starsze instalacje bez ewidencji. Sprawdzenie odwołań do UID i GID może wydłużyć deinstalację na dużych wolumenach. Błąd lub przekroczenie limitu skanowania blokuje usuwanie tych zasobów.
 
 ## Próby odnowienia i odzyskiwania
 
@@ -45,7 +51,7 @@ Przy pierwszym planowym wdrożeniu sprawdź tylko aktywność pnc-tls.timer i ko
 
 ## English summary
 
-All 120 Python tests, both NUT integrations, five Firefox regression scenarios and separate self-signed certificate tests in Firefox and Chromium passed. The renewal boundary, expired leaf, failed writes, failed restart, failed HTTPS probe, interrupted replacement, backup restore and custom certificate exclusion were covered. Host service management was simulated. At the first planned deployment verify the timer's next run, compare the console fingerprint and check Diagnostics. No production host was accessed.
+All 136 Python tests passed, including 13 installer, 13 NUT cleanup and 16 TLS tests. Both NUT integrations, five Firefox scenarios and the Firefox and Chromium certificate tests passed earlier in 1.0.2. Cleanup tests simulated accounts and processes and used temporary directories. Retained NUT resources produce a warning and exit code 2. No physical PVE purge was tested. The renewal boundary, expired leaf, failed writes, failed restart, failed HTTPS probe, interrupted replacement, backup restore and custom certificate exclusion were covered. Host service management was simulated. At the first planned deployment verify the timer's next run, compare the console fingerprint and check Diagnostics. No production host was accessed.
 
 ---
 

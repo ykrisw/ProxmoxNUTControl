@@ -20,7 +20,7 @@ platform(){
   [[ ! -e /etc/killpower && ! -L /etc/killpower ]] || fail "Unsafe NUT powerdown flag"
   [[ ! -e /etc/pve/corosync.conf ]] || fail 'Standalone nodes only'
   systemctl is-active --quiet pve-guests || fail 'pve-guests is inactive'
-  for path in app.py control.py lan.py bridge.py templates/index.html static/{app.js,style.css} systemd/pnc-{network,driver}.conf systemd/pnc-{guard,web,recover,repair,link,tls}.service systemd/pnc-tls.timer; do
+  for path in nut_cleanup.py app.py control.py lan.py bridge.py templates/index.html static/{app.js,style.css} systemd/pnc-{network,driver}.conf systemd/pnc-{guard,web,recover,repair,link,tls}.service systemd/pnc-tls.timer; do
     [[ -s $path ]] || fail "Missing $path"
   done
   /usr/bin/python3 -I -c 'import ast,pathlib; [ast.parse(pathlib.Path(f).read_text()) for f in ("app.py","control.py","bridge.py","lan.py")]'
@@ -239,16 +239,20 @@ case ${1:-} in
   else
     /usr/bin/python3 -I lan.py check "${@:3}"
   fi
+  track_nut=no
   apt-get update
   if [[ ! -d $state ]]; then
     staging=$(mktemp -d "$state.tmp.XXXXXX")
     touch "$staging/installing"
     mv -T "$staging" "$state"
+    /usr/bin/python3 -I nut_cleanup.py before
+    track_nut=yes
   else
     touch "$state/installing"
   fi
   install_packages nut-server nut-client python3-flask gunicorn sudo openssl
   install_snmp
+  if [[ ${track_nut:-} == yes ]]; then /usr/bin/python3 -I nut_cleanup.py after; fi
   command -v upsdrvsvcctl >/dev/null || fail 'NUT 2.8 required'
   systemctl mask --now nut-monitor.service
   systemctl enable nut.target nut-driver.target nut-driver-enumerator.service nut-server.service
@@ -367,11 +371,17 @@ case ${1:-} in
       userdel pnc
       systemctl daemon-reload
       if [[ ${3:-} == --purge-nut ]]; then
+        cleanup_status=0
+        /usr/bin/python3 -I nut_cleanup.py purge || cleanup_status=$?
         rm -rf "$state"
         systemctl reset-failed nut-server.service nut-monitor.service nut-driver-enumerator.service 2>/dev/null || true
         check_install
-        echo 'No conflict detected'
         rm -f /run/pnc-manage.lock
+        if (( cleanup_status != 0 )); then
+          echo 'PNC removed. NUT resource check requires review.' >&2
+          exit "$cleanup_status"
+        fi
+        echo 'No conflict detected'
       else
         echo 'Protection removed. NUT, its monitor mask and private configuration backups retained.'
       fi

@@ -24,7 +24,7 @@ class Installer(unittest.TestCase):
             "var/lib",
         ]:
             (r / name).mkdir(parents=True, exist_ok=True)
-        for name in ["app.py", "control.py", "lan.py", "bridge.py"]:
+        for name in ["nut_cleanup.py", "app.py", "control.py", "lan.py", "bridge.py"]:
             shutil.copy(name, r / name)
         for name in ["static", "templates", "systemd"]:
             shutil.copytree(name, r / name)
@@ -67,6 +67,8 @@ case $cmd in
    /usr/bin/install "${args[@]}" ;;
  visudo) /bin/cat >/dev/null ;;
  python3)
+   if [[ $2 == nut_cleanup.py ]]; then echo "$3" >> "$ROOT/ledger"; fi
+   if [[ $3 == purge && -f $ROOT/retained ]]; then exit 2; fi
    if [[ $3 == configure ]]; then echo config > "$ROOT/etc/pnc/lan.env"; fi
    if [[ ${*: -1} == password ]]; then
      if [[ -f $ROOT/interrupt ]]; then exit 1; fi
@@ -160,6 +162,7 @@ esac
         stage.mkdir()
         (stage / "server.key").touch()
         self.invoke("uninstall", "--disable-protection", "--purge-nut")
+        self.assertEqual((self.root / "ledger").read_text().splitlines(), ["before", "after", "purge"])
         self.assertFalse(folder.exists())
         self.assertFalse((self.root / "run/pnc-manage.lock").exists())
         self.assertFalse(list(units.glob("pnc-tls.*")))
@@ -240,6 +243,14 @@ esac
         for path in ("etc/nut", "var/lib/pnc", "etc/pnc", "opt/pnc"):
             self.assertFalse((self.root / path).exists())
         self.install()
+
+    def test_retained_resources_reported(self):
+        self.install()
+        (self.root / "retained").touch()
+        result = self.invoke("uninstall", "--disable-protection", "--purge-nut", success=False)
+        self.assertEqual(result.returncode, 2)
+        self.assertNotIn("No conflict detected", result.stdout)
+        self.assertIn("requires review", result.stderr)
 
     def test_purge_guards(self):
         self.install()

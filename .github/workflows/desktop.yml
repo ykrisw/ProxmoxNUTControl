@@ -8,7 +8,7 @@ permissions:
   contents: read
 jobs:
   payload:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v5
         with:
@@ -64,7 +64,7 @@ jobs:
     uses: ./.github/workflows/mint.yml
   stage:
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     if: github.ref == 'refs/heads/release-1.0.5'
     permissions:
       contents: write

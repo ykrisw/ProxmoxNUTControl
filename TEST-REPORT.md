@@ -1,3 +1,44 @@
+# RC 1 · przegląd i regresja
+
+Gałąź rc-1 bazuje na Preview 4 `d047531ef7ad251a8cdb79815f05a2f52c3a386e`. Testy wykonano w izolowanym środowisku Linux. RC 1 pozostaje kandydatem do prób laboratoryjnych.
+
+## Przegląd kodu i bezpieczeństwa
+
+Przejrzano sprawdzanie TLS, adresu hosta, CIDR, Origin i sesji, uprawnienia pomocnika sudo, walidację źródeł, ukrywanie haseł, filtrowanie komend i aliasów w pnc-link, blokady zapisu, odzyskiwanie konfiguracji, uprawnienia usług i usuwanie pakietów. W ochronie prześledzono odczyt, trwałość zegara OB, ponowne potwierdzenie decyzji, przypisanie FSD, pve-guests i żądanie poweroff.
+
+| Ustalenie | Poprawka i weryfikacja |
+|---|---|
+| Zdalny NUT mógł odpowiedzieć pustym statusem lub informacją o niedostępności, a repeater nadal przechowywał poprzedni odczyt | pnc-link zwraca ERR DATA-STALE dla pustego stanu, WAIT, STALE i NOCOMM. Test sprawdza brak przekazania zapytania do lokalnego repeatera. NOCOMM wyklucza też traktowanie towarzyszącego OB lub OL jako potwierdzonego źródła |
+| Zdalne FSD OL mogło zostać uznane za bezpieczne zasilanie do prac serwisowych | Kontrola przed update i deinstalacją oraz zapis przy aktywnej ochronie odrzucają ten stan. Test rozróżnia żądanie zdalne od lokalnej flagi wymagającej restartu upsd |
+| /etc/killpower mogło pojawić się podczas oczekiwania na klientów | Druga kontrola przed wyłączeniem. W teście z atrapami wykrycie flagi po oczekiwaniu blokuje polecenie poweroff. Nie odwołuje wcześniejszego FSD |
+
+Zachowano progi, czasy i reguły ochrony, stałe sesje, formaty konfiguracji oraz układ panelu. W szablonie zmienił się wyłącznie numer wersji w tytule strony.
+
+## Wykonane testy RC 1
+
+Kod testów automatycznych i integracji uruchomiono z rozpakowanego archiwum Git. Polecenia odtworzenia znajdują się w [README](README.md#testy).
+
+| Próba | Wynik | Zakres i granice |
+|---|---|---|
+| Python unittest | 108/108 OK, 16,257 s | 105 dotychczasowych przypadków oraz trzy nowe testy. Dodatkowo rozszerzono sprawdzanie sprzecznych flag |
+| Python, panel i TLS | OK | Filtry LAN, sesje, autoryzacja, certyfikaty i klucze, zapis, redakcja danych, rollback, profile i sekrety |
+| Ochrona w symulacji | OK | Jedna i kilka awarii, poziom krytyczny, utrata komunikacji, OL przy końcowej kontroli, restart, liczniki, blokady i ponowienie decyzji. Wywołania wyłączenia zastąpione atrapami |
+| Instalator w symulacji | OK | Konflikty, przerwanie i wznowienie, aktualizacja i rollback, zwykłe usunięcie, purge i ponowna instalacja, własność nut-snmp. Atrapy systemd, APT, dpkg i PVE |
+| integration_multi.py | PASS | NUT 2.8.1. Sześć równoczesnych sterowników, osiem symulowanych klientów, odczyty, izolacja aliasów i dwóch FSD, utrata zdalnego upsd |
+| test-nut.sh | PASS | 21 klientów, secondary, różne długości haseł, krótkie odpytywanie, LOGIN, QNAP VAR-NOT-SUPPORTED, odmowa INSTCMD, utrata i powrót połączenia, OL i FSD |
+| Firefox 153.5.1 headless, HTTPS | 5/5 OK | Pierwsza konfiguracja, zmiana i usuwanie UPS-ów, przenoszenie klientów i hosta, pola RS-232/v3/NIS, hasła, opisy PL/EN, diagnostyka, 22 wiersze, szerokości 390 i 1280, motyw, zegar przy zatrzymanym API, trwałość sesji przy ponownym otwarciu przeglądarki i przeładowaniu Gunicorn, wylogowanie |
+| JavaScript i kontrola statyczna | OK | node test_status.js, node --check static/app.js, ShellCheck dla skryptów i git diff --check |
+
+W integracji działały procesy upsd i sterowniki z pakietów Debiana. Sprzęt zastąpiły dummy-ups, drugi upsd z repeaterem, Net-SNMP z testowymi OID dla v2c i v3 SHA256/AES, pseudoterminal Megatec/Q1 i symulator NIS. Wystąpiły ostrzeżenia dotyczące niepełnych OID, grup gniazd i rozłączania procesów przy kończeniu testu. Asercje odczytów i izolacji przeszły. Firefox używał zewnętrznych skryptów, danych demonstracyjnych, testowego zaufania TLS i ograniczonej izolacji procesów treści.
+
+## Wyniki fizyczne i otwarte próby
+
+[Historia laboratorium PVE 9.3.1](LAB-PVE9.md) opisuje wcześniejsze wersje. W Preview 2 użytkownik potwierdził fizyczny Eaton i komunikację z klientami. W Preview 2 i 3 rzeczywisty host wyłączył się przy symulowanych 34% baterii. W Preview 4 na rzeczywistym PVE potwierdzono aktualizację z Preview 3 i testy symulowanych źródeł.
+
+Nie wykonano na fizycznym PVE aktualizacji do RC 1, pełnej deinstalacji RC 1 ani zamykania gości przez RC 1. Nie potwierdzono działania fizycznego RS-232, kart SNMP, wszystkich sterowników ani zamknięcia klientów zewnętrznych. Po utracie centralnego serwera nie ma gwarancji dostarczenia FSD lub dalszej ochrony. NUT i NIS wymagają izolowanej sieci. Trwałe sesje wymagają ochrony profilu przeglądarki. Przegląd nie stanowi niezależnego audytu bezpieczeństwa.
+
+---
+
 # Preview 4 · raport regresji
 
 Baza `bad4a133cb94270b4ea1e6907c537fc63da5d4cd` z gałęzi preview-3. Kod testów Python, JS i obu integracji NUT uruchomiono z rozpakowanego archiwum Git w izolowanym środowisku Linux.

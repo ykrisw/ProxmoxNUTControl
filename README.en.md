@@ -1,0 +1,76 @@
+# ProxmoxNUTControl RC 1
+
+[Polski](README.md) · [Test report](TEST-REPORT.md) · [Lab evidence](LAB-PVE9.md)
+
+Release candidate for a standalone Proxmox VE 9 **lab** host. Keep a local console and independent power protection available. No container, VM or public repository is required. Do not use on a cluster, production host or existing third-party NUT installation. There is no import or migration of unmanaged NUT.
+
+## Clean installation
+
+Use a clean node with active pve-guests, working Debian and PVE package sources, a fixed private IPv4 address and no other UPS shutdown manager. Inspect package changes before installation. Download the commit archive while signed into the private GitHub repository and transfer it to a fresh, root-controlled directory on the host. Run as root. Substitute the archive path, host IP, HTTPS port and administrator workstation CIDR.
+
+```bash
+tar -xzf /root/ARCHIVE.tar.gz --strip-components=1
+./manage.sh check
+apt-get -s install nut-server nut-client nut-snmp python3-flask gunicorn sudo openssl
+./manage.sh install --clean-host 192.168.10.20 8443 192.168.10.50/32
+systemctl status pnc-web pnc-guard
+./manage.sh fingerprint
+```
+
+Stop on conflicts or unexpected package removals. The installer deploys to `/opt/pnc`, creates the restricted pnc service account and sudo rule, and masks nut-monitor to avoid competing shutdown policies. Enter a unique panel password of 12–256 characters twice. If setup was interrupted, inspect dpkg, rerun check and repeat the same installation command. Do not delete ownership markers or force installation over existing configuration.
+
+## HTTPS and access
+
+Limit the HTTPS port to trusted administrators on the firewall. Use RFC1918 IPv4 and preferably a /32. Ports 1024–65535 are supported except 3493 and 8006. Keep the service off the Internet. The panel also accepts the host itself for health checks.
+
+Open `https://192.168.10.20:8443/` in Firefox. For the default self-signed certificate, view the certificate under Advanced. Verify the full SHA-256 fingerprint against the trusted console, the IP and expiry before accepting a site exception. Stop on a mismatch. No CA import is needed. Never copy the private key to a browser.
+
+```bash
+./manage.sh lan 192.168.10.20 9443 192.168.10.50/32
+./manage.sh lan 192.168.10.20 9443 192.168.10.50/32 --tls /root/fullchain.pem /root/server.key
+```
+
+Use only the command you need. Port or CIDR changes retain the certificate. The second command installs your trusted PEM chain, leaf first with IP SAN, and matching unencrypted PEM key. The same --tls arguments work during installation. Renew by repeating the trusted certificate command. For a new self-signed certificate use --renew instead of --tls. Verify the fingerprint again after changes. Never bypass warnings for a trusted certificate.
+
+Sessions persist in the same normal browser profile at the same origin. Log out on shared systems. Clearing site data or ending private browsing removes access from that profile. `./manage.sh password` changes the administrator password and invalidates all previous sessions. Six failed attempts within a minute trigger login throttling.
+
+## Configure and verify
+
+1. In the wizard, assign a unique UPS name beginning with a letter. Select one source per UPS. Add further sources under **UPS**. Leave protection off until readings and group assignments are verified.
+2. For USB, scan and compare serial numbers. Identical VID/PID pairs require distinct persistent serial numbers and compatible filtering drivers. For RS-232 select a supported driver and the correct cable. Use an unused port accessible to nut, preferably `/dev/serial/by-id/…` for adapters. Check read and write permissions and exclude console, getty and VM passthrough conflicts. The installer does not grant blanket serial access.
+3. For SNMP v2c enter IPv4 and a read-only community. For v3 use authPriv, AES-128 and a supported SHA, SHA256, SHA384 or SHA512 protocol. Use a read-only username of 1–32 characters from `A-Za-z0-9_.-` and two passwords of 8–128 characters from `A-Za-z0-9_.!@$%+=:,-`. Blank passwords retain existing secrets only for the same unit, address and username. For remote NUT enter IPv4, TCP port (default 3493) and an anonymously readable UPS ID. For apcupsd use the remote NIS IPv4 and port (default 3551).
+4. In **Settings**, change the NUT listener from loopback to the host LAN IPv4 only after firewall rules restrict TCP 3493 to intended clients. Use an isolated network. NUT reads may be anonymous, pnc-link does not support STARTTLS, and SNMP v2c and NIS are unencrypted. HTTPS protects the panel separately.
+5. In **Devices**, register each fixed client IPv4, OS and assigned UPS. Multiple groups require distinct registered source addresses. Avoid shared NAT. QNAP uses qnapups, DSM uses ups. For QNAP add a secondary account only if required by firmware. DSM can use the built-in compatibility login upsmon with the known password secret when no custom upsmon or monuser exists. Restrict access by firewall. TrueNAS requires a secondary account. Client passwords allow 1–501 characters from `A-Za-z0-9_.-`. Prefer long unique credentials. A successful poll or tracked login within 30 seconds indicates contact only.
+6. Verify each source with `upsc NAME@127.0.0.1` and from its assigned client using the correct alias. Confirm real readings, battery runtime and status. Saves restart NUT and briefly disconnect clients. Arrange independent shutdown rules for external clients.
+
+## Protection
+
+Only the assigned host UPS can initiate local PVE shutdown. Additional groups signal FSD for their own UPS. Choose elapsed outage time (HH:MM:SS), charge threshold, either condition or both. With protection enabled, confirmed OB plus LB, charge at or below 10% or runtime at or below 60 seconds overrides ordinary thresholds. Missing readings for 60 seconds after confirmed OB trigger an emergency decision after a second check. Loss without prior OB alone does not trigger shutdown. OL before the final decision cancels the countdown. A remote FSD is a shutdown request even with OL. Disabled rules do not initiate shutdown.
+
+The guard runs independently of the panel. Its outage timer survives service restarts within the same boot. On reboot it needs a new OB observation. Allow time for guests and clients. Normal shutdown waits up to 15 seconds for NUT logouts after FSD. Emergency shutdown skips the wait. FSD cannot be recalled. PVE uses pve-guests and systemd. A detected /etc/killpower flag blocks the local poweroff request. Investigate its origin. PNC never commands UPS output cutoff. When PVE stops, all clients lose this server. External shutdown and continued protection cannot be assumed.
+
+## Backup, upgrade and recovery
+
+In Diagnostics, create a backup before changing configuration. Each backup replaces `/var/lib/pnc/backup.json`. Restore validates and reapplies the configuration. It does not restore the panel password, certificate or logs. Secure an off-host copy of /var/lib/pnc, /etc/nut and /etc/pnc including secrets and private keys. Keep the prior installer.
+
+For Preview 4 to RC 1, extract the new archive in a separate directory. Check all UPS units are online on mains and resolve any remote FSD first. During a maintenance window run as root:
+
+```bash
+./manage.sh fingerprint
+./manage.sh update
+./manage.sh fingerprint
+systemctl is-active pnc-web pnc-guard nut-server
+upsc -l 127.0.0.1
+journalctl -u pnc-web -u pnc-guard -u pnc-link -u nut-server -n 100
+```
+
+Compare fingerprints, UPS IDs, assignments, readings and thresholds. Verify pnc-link when LAN routes are configured. Expect a brief interruption. The updater attempts rollback on deployment errors. Check service health and fresh readings before relying on protection. Do not run clean install to repair an existing deployment.
+
+## Removal
+
+Arrange replacement protection, move clients away, verify mains and connectivity for every UPS, and save required backups off-host. Choose **one** removal path from the matching installer directory as root.
+
+- Application only, `./manage.sh uninstall --disable-protection`. Removes the panel, guard, credentials and application services. Retains NUT, the nut-monitor mask and private configuration data. Multi-UPS falls back to loopback. A single UPS can remain exposed on its configured LAN address without aliases. Clean installation will detect these remnants.
+- Full removal, `./manage.sh uninstall --disable-protection --purge-nut`. Choose this directly if a clean reinstall is required. It deletes local configuration, backups, application events, sessions and managed certificates. It removes the managed mask, nut-server, nut-client and nut-snmp only when owned by the application. It checks package ownership, unexpected files and dpkg dependencies. It does not run autoremove.
+
+After full removal verify `./manage.sh check`, remove obsolete firewall rules and clear the old Firefox exception. Stop and inspect any ownership or dependency conflict before retrying.

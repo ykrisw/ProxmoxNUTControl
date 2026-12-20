@@ -125,3 +125,51 @@ class Emergency(unittest.TestCase):
                 call("systemctl", "poweroff", "--no-block"),
             ],
         )
+
+    @patch("control.os.path.lexists", side_effect=[False, True])
+    @patch("control.run")
+    @patch("control.notify_clients", return_value="CLIENT WAIT EXPIRED")
+    def test_killpower_during_wait(self, notify, run, exists):
+        self.ctl.demo = False
+        with self.assertRaisesRegex(ValueError, "powerdown"):
+            shutdown(self.ctl, "ups")
+        self.assertEqual(notify.call_args.kwargs["grace"], 15)
+        run.assert_called_once_with("systemctl", "is-active", "pve-guests.service")
+
+    def test_remote_shutdown_blocks_maintenance(self):
+        remote = dict(self.c, driver="dummy-ups")
+        with patch.object(self.ctl, "sample", return_value={"ups.status": "FSD OL"}):
+            with self.assertRaisesRegex(ValueError, "mains"):
+                self.ctl.safe_change(remote)
+            self.ctl.safe_change(self.c)
+        with patch.object(self.ctl, "sample", return_value={"ups.status": "OL CHRG"}):
+            self.ctl.safe_change(remote)
+
+
+class RemoteStatus(unittest.IsolatedAsyncioTestCase):
+    async def test_repeater_unavailable(self):
+        from unittest.mock import AsyncMock
+        from bridge import Bridge
+
+        bridge = Bridge(dict(names=["local"], upstream="remote@192.0.2.1:3493"))
+        for status in ("", "  ", "WAIT", "STALE", "OL STALE", "NOCOMM"):
+            upstream = Mock(
+                readline=AsyncMock(
+                    return_value=f'VAR remote ups.status "{status}"\n'.encode()
+                )
+            )
+            client = Mock(drain=AsyncMock())
+            backend = Mock()
+            with self.subTest(status=status), patch(
+                "asyncio.open_connection", return_value=(upstream, Mock())
+            ):
+                await bridge.exchange(
+                    b"GET VAR local ups.status",
+                    b"local",
+                    None,
+                    backend,
+                    client,
+                    "192.0.2.2",
+                )
+                backend.write.assert_not_called()
+                client.write.assert_called_once_with(b"ERR DATA-STALE\n")

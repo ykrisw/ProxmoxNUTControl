@@ -60,7 +60,7 @@ class Sandbox(unittest.TestCase):
         self.assertFalse(self.guard.path.exists())
 
     def test_conflicting_or_test_flags(self):
-        for flag in ["CAL", "BYPASS", "WAIT", "STALE", "OL", "OFF"]:
+        for flag in ["CAL", "BYPASS", "WAIT", "STALE", "NOCOMM", "OL", "OFF"]:
             self.assertFalse(decision(self.cfg, "OB " + flag, 0, 200))
 
     def test_final_disconnect(self):

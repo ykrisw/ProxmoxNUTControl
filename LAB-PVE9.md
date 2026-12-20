@@ -54,3 +54,13 @@ Przy symulowanych 34% baterii UPS-a przypisanego do hosta nastąpiło **rzeczywi
 ## Preview 4 · do wykonania na sprzęcie
 
 Po aktualizacji sprawdź zachowanie starego SNMP v2c i przypisań. Z ochroną wyłączoną porównaj odczyty z panelem UPS. Sprawdź właściwy przewód RS-232, prawa do portu, stabilność ścieżki po restarcie i ponownym podłączeniu, kartę SNMPv3 authPriv oraz serwer apcupsd. Zasymuluj utratę każdego źródła osobno. Sprawdź podpisy flag w PL/EN i oryginalną odpowiedź upsc. Dopiero po weryfikacji reguł i zapewnieniu konsoli wykonaj nadzorowane testy zamykania.
+
+## Preview 4 · wyniki użytkownika na laboratoryjnym PVE 9.3.1
+
+**Rzeczywisty host i aplikacja.** Użytkownik potwierdził aktualizację z Preview 3 z zachowaniem konfiguracji i certyfikatu HTTPS, opisy statusów i kombinacji PL/EN oraz wyświetlanie sześciu równocześnie monitorowanych UPS-ów w panelu.
+
+**Symulowane zasilacze.** Na tym hoście potwierdzono równoczesne działanie zdalnego NUT, SNMP v2c, SNMP v3 SHA256 + AES i apcupsd (NIS), w tym odczyty parametrów apcupsd. Test `integration_multi.py` na PVE zakończył się PASS dla sześciu sterowników i ośmiu klientów. Obejmował symulowany port RS-232, izolację aliasów QNAP i DSM, izolację FSD i utratę łączności. Wynik nie potwierdza fizycznego interfejsu szeregowego ani kart SNMP.
+
+## RC 1 · kolejna próba laboratoryjna
+
+Na wydzielonym PVE zachowaj kopię, zapisz fingerprint, nazwy i przypisania Preview 4. Wykonaj update według README. Porównaj fingerprint i odczyty wszystkich sześciu źródeł po restarcie usług. Sprawdź lokalnie odczyty przez upsc, reakcję klientów na brak danych źródła i powrót OL przed progiem. Testy FSD prowadź tylko przy izolacji klientów laboratoryjnych. Nie twórz /etc/killpower w celu testowania. Do testu purge użyj węzła przeznaczonego do ponownej instalacji.

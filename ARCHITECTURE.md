@@ -1,4 +1,4 @@
-# Preview 4
+# RC 1
 Jedna instalacja obsługuje wiele źródeł i jeden niezależny węzeł PVE.
 Panel Gunicorn (konto pnc, HTTPS na prywatnym IPv4 i porcie z /etc/pnc/lan.env) przekazuje żądania JSON na stdin
 jednego programu sudo. Program waliduje dane ponownie, blokuje równoległe

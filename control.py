@@ -775,10 +775,7 @@ class Control:
 
     def safe_change(self, c):
         for u in units(c):
-            if (
-                u["mode"] != "off"
-                and source(self.sample(u).get("ups.status", "")) != "mains"
-            ):
+            if u["mode"] != "off" and not maintenance_safe(u, self.sample(u)):
                 raise ValueError("mains")
 
     def sample(self, c):
@@ -1228,13 +1225,17 @@ def group_fsd(control, name):
     control.log("GROUP " + name + " FSD")
 
 
+def check_killpower(control):
+    if os.path.lexists("/etc/killpower"):
+        control.log("BLOCKED: /etc/killpower")
+        raise ValueError("Unsafe NUT powerdown flag")
+
+
 def shutdown(control, name=None, urgent=False):
     if control.demo:
         control.log("SIM POWER OFF")
         return
-    if os.path.lexists("/etc/killpower"):
-        control.log("BLOCKED: /etc/killpower")
-        raise ValueError("Unsafe NUT powerdown flag")
+    check_killpower(control)
     run("systemctl", "is-active", "pve-guests.service")
     if name:
         try:
@@ -1244,17 +1245,28 @@ def shutdown(control, name=None, urgent=False):
             control.log("FSD " + result)
         except (OSError, ValueError):
             control.log("FSD NOT CONFIRMED")
+    # Waiting for clients can take 15 seconds. Recheck before committing.
+    check_killpower(control)
     control.log("POWER OFF")
     run("systemctl", "poweroff", "--no-block")
 
 
 def source(status):
     flags = set(status.split())
-    if flags & {"OFF", "CAL", "BYPASS", "WAIT", "STALE"} or (
+    if flags & {"OFF", "CAL", "BYPASS", "WAIT", "STALE", "NOCOMM"} or (
         ("OB" in flags) == ("OL" in flags)
     ):
         return "unknown"
     return "battery" if "OB" in flags else "mains"
+
+
+def maintenance_safe(unit, values):
+    status = values.get("ups.status", "")
+    # Local FSD can latch until upsd restarts. Remote FSD is an active
+    # shutdown request even when the remote unit reports mains power.
+    return source(status) == "mains" and not (
+        unit["driver"] == "dummy-ups" and "FSD" in status.split()
+    )
 
 
 def level(values):
@@ -1455,7 +1467,7 @@ if __name__ == "__main__":
         if ctl.config.exists():
             cfg = ctl.read()
             for u in units(cfg):
-                check(source(ctl.sample(u).get("ups.status", "")) == "mains")
+                check(maintenance_safe(u, ctl.sample(u)))
     elif sys.argv[1:] == ["rpc"]:
         action, data = json.loads(sys.stdin.buffer.read(32768))
         print(json.dumps(rpc(Control(), action, data)))

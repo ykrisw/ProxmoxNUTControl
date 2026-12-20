@@ -151,9 +151,13 @@ class Bridge:
         try:
             w.write(b"GET VAR " + name.encode() + b" ups.status\n")
             result = await r.readline()
-            return result.startswith(
-                b"VAR " + name.encode() + b' ups.status "'
-            ) and result.endswith(b'"\n')
+            prefix = b"VAR " + name.encode() + b' ups.status "'
+            if not result.startswith(prefix) or not result.endswith(b'"\n'):
+                return False
+            flags = result[len(prefix) : -2].split()
+            return bool(flags) and not {b"WAIT", b"STALE", b"NOCOMM"}.intersection(
+                flags
+            )
         finally:
             w.close()
 

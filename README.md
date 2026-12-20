@@ -1,4 +1,6 @@
-# ProxmoxNUTControl · Preview 4
+# ProxmoxNUTControl · RC 1
+
+**Polski** · [English installation and operations guide](README.en.md)
 
 Panel PL/EN dla UPS-ów USB, RS-232, SNMP, zdalnych NUT i apcupsd na samodzielnym węźle Proxmox VE.
 Wersja laboratoryjna. Nie instalować na produkcji. [Architektura](ARCHITECTURE.md) · [Raport testów](TEST-REPORT.md)
@@ -50,6 +52,22 @@ sudo, instaluje aplikację w /opt/pnc i pyta o hasło. Maskuje nut-monitor,
 aby upsmon nie realizował równoległej polityki wyłączania. Przy przerwanej
 instalacji uruchom ponownie `./manage.sh check`, a następnie to samo polecenie instalacji. Instalator rozpoznaje znacznik rozpoczętej instalacji, a w starszej wersji także przerwę przed ustawieniem hasła po wdrożeniu plików PNC. Nie przejmuje działającej konfiguracji NUT. Jeśli dpkg zgłasza błąd, najpierw sprawdź stan pakietów. Do działającej instalacji używaj `update`.
 
+## Aktualizacja Preview 4 do RC 1
+
+1. Zapewnij konsolę i okno serwisowe. W Diagnostyce wykonaj kopię. Zabezpiecz kopię poza hostem, w tym dane z `/var/lib/pnc`, `/etc/nut` i `/etc/pnc`. Zawierają hasła i klucz prywatny. Zachowaj poprzedni instalator.
+2. Sprawdź OL dla każdego UPS-a i brak oczekującego wyłączenia. Zdalne FSD blokuje aktualizację nawet przy OL. Najpierw ustal przyczynę na serwerze nadrzędnym. Uruchom poniższe polecenia jako root z nowego, osobno rozpakowanego katalogu.
+
+```bash
+./manage.sh fingerprint
+./manage.sh update
+./manage.sh fingerprint
+systemctl is-active pnc-guard pnc-web nut-server
+upsc -l 127.0.0.1
+```
+
+3. Porównaj odcisk HTTPS, nazwy, przypisania, progi i czas pracy każdego UPS-a. Przy skonfigurowanych trasach LAN sprawdź `systemctl is-active pnc-link` i odczyty z klientów. Aktualizacja restartuje usługi aplikacji. Zaplanuj przerwę w monitorowaniu.
+4. Przy błędzie sprawdź stan usług i dzienniki. Skrypt próbuje przywrócić poprzednią wersję przy błędzie wdrożenia. Nie zakładaj, że ochrona powróciła, dopóki nie potwierdzisz działania pnc-guard i aktualnych odczytów. Nie uruchamiaj czystej instalacji na istniejącym systemie.
+
 ## Firefox w LAN
 
 Panel nasłuchuje tylko na wybranym adresie IPv4 RFC1918 i porcie 1024–65535 z wyłączeniem 3493 i 8006. Aplikacja dopuszcza ruch ze wskazanego zakresu prywatnego CIDR i samego hosta na potrzeby testu gotowości. Preferuj /32. Nie ufa nagłówkom X-Forwarded-For. Kontrola działa po zestawieniu TLS, więc nadal stosuj zaporę. Nie wystawiaj portu do Internetu.
@@ -89,9 +107,9 @@ Aktualizacja zachowuje istniejący certyfikat, także wydany przez poprzedni lok
 4. Na komputerze klienckim sprawdź `upsc qnapups@HOST:3493`. W kliencie NUT dla Windows, macOS, Linux lub TrueNAS podaj ten sam identyfikator, host i port. Przykład dla upsmon 2.8 to `MONITOR qnapups@HOST 1 NAZWA HASŁO secondary`. Na QNAP wybierz sieciowy UPS i podaj IP. Wymagania dotyczące kont zależą od firmware. Klientów skonfiguruj do samodzielnej reakcji na OB/LB. Test LOGIN i ograniczenia QuTS hero opisuje [procedura laboratoryjna](LAB-PVE9.md).
 5. Sprawdź zamykanie każdego gościa, ustawienia kolejności i limity czasu PVE oraz obsługę ACPI lub QEMU Guest Agent. Pozostaw rezerwę na wyłączenie gości i hosta. Dopiero wtedy wybierz próg czasowy (5–86400 s), poziom (1–100%), dowolny warunek lub oba. Przy aktywnej awarii zapis lub przywrócenie może skutkować natychmiastowym wyłączeniem.
 
-## Preview 4 · połączenia i odczyty
+## RC 1 · połączenia i odczyty
 
-Przed aktualizacją Preview 3 wykonaj kopię i przy stabilnym zasilaniu uruchom jako root `./manage.sh update` z rozpakowanego katalogu. Dotychczasowe wpisy SNMP pozostają w wersji v2c. Po restarcie NUT sprawdź odczyty każdego źródła i przypisania IP.
+Po aktualizacji z Preview 4 nie trzeba ponownie zapisywać ustawień. Dotychczasowe wpisy SNMP pozostają w wersji v2c. Po restarcie NUT sprawdź odczyty każdego źródła i przypisania IP.
 
 W kreatorze lub w zakładce **UPS** wybierz źródło osobno dla każdego zasilacza. Formularz pokazuje pola wybranego typu.
 
@@ -135,7 +153,7 @@ Kreator pojawia się przy pierwszym uruchomieniu bez zapisanej konfiguracji. Pó
 
 ### Profile
 
-| System | Zachowanie Preview 4 |
+| System | Zachowanie RC 1 |
 |---|---|
 | QNAP QTS i QuTS hero | Dodanie urządzenia udostępnia `qnapups`. Odczyt bez LOGIN jest możliwy. Nie ma domyślnego hasła QNAP. Jeżeli konkretne oprogramowanie wymaga `admin`, użyj istniejącego konta albo dodaj je z właściwym hasłem w Ustawieniach. Odpowiedź `ERR VAR-NOT-SUPPORTED` na poprawne `GET VAR` dla znanego UPS potwierdza komunikację. Klient otrzymuje oryginalny błąd bez zastępczej wartości. |
 | Synology DSM | Alias `ups`. Dla aktywnego profilu LAN, jeśli nie ma własnego konta upsmon ani monuser, powstaje wyłącznie secondary `upsmon` ze znanym hasłem zgodności `secret`. Usługa LAN dopuszcza ten login i wariant `monuser` wyłącznie z adresów DSM. Po usunięciu ostatniego DSM konto automatyczne znika. Ręcznie zdefiniowane konta mają pierwszeństwo i własne hasła. |
@@ -150,6 +168,9 @@ Hasła wszystkich klientów mają 1–501 znaków ASCII z zestawu A–Z, a–z, 
 Podstawy profili obejmują [dokumentację upsmon](https://networkupstools.org/docs/man/upsmon.conf.html), [szablon TrueNAS](https://github.com/truenas/middleware/blob/master/src/middlewared/middlewared/etc_files/local/nut/upsmon.conf.mako), [Home Assistant](https://www.home-assistant.io/integrations/nut/) i [WinNUT](https://github.com/nutdotnet/WinNUT-Client#synology-nas). Opis WinNUT dotyczy NAS w roli serwera. Nie stanowi potwierdzenia wymagań każdej wersji klienta NAS. Profile DSM, QTS i różne wersje firmware wymagają sprawdzenia sprzętowego. Zakres prób opisują [raport](TEST-REPORT.md) i [procedura PVE](LAB-PVE9.md).
 
 ## Utrata łączności i restart
+
+Dla zdalnego NUT pnc-link zwraca `ERR DATA-STALE` przy pustym stanie, WAIT, STALE, NOCOMM lub braku odpowiedzi serwera źródłowego. Przy aktywnej ochronie zdalne FSD jest żądaniem wyłączenia dla przypisanej grupy, także w połączeniu z OL. Po wysłaniu lokalnego FSD klienci mogą już rozpocząć zamykanie. Flaga `/etc/killpower` sprawdzana jest przed powiadomieniem klientów hosta i ponownie przed wywołaniem poweroff. Druga kontrola nie cofa wysłanego FSD.
+
 
 Tryb wyłączony blokuje wszystkie automatyczne decyzje, także awaryjne. Przy włączonej ochronie obowiązują poniższe zasady.
 
@@ -176,7 +197,7 @@ pve-guests nie działa. Testuj z odpowiednim zapasem energii.
 - Diagnostyka udostępnia restart NUT i jedną lokalną kopię ustawień (w tym haseł NUT) w /var/lib/pnc/backup.json. Kolejna kopia ją zastępuje. Przywracanie ponownie waliduje i stosuje ustawienia. Kopia nie zawiera hasła administratora ani dziennika. Pliki konfiguracyjne zawierają jawne sekrety, chroń również kopie dysku.
 - Z katalogu sprawdzonej nowej wersji wykonaj jako root `./manage.sh update`. Zachowuje konfigurację i restartuje usługi aplikacji. Przy skonfigurowanym UPS wymaga potwierdzonego zasilania sieciowego. Przy błędzie wdrożenia podejmuje próbę przywrócenia poprzedniej wersji. Aktualizacje pakietów systemowych obsługuje APT.
 - `./manage.sh password` zmienia hasło i restartuje panel. Logi usług sprawdzisz przez `journalctl -u pnc-web -u pnc-guard -u nut-server`.
-- `./manage.sh uninstall --disable-protection` usuwa panel, ochronę, konto, regułę sudo i hasło administratora. Po usunięciu usługi aliasów klienci muszą używać podstawowej nazwy UPS. Pozostawia NUT z dostępem sieciowym, maskę nut-monitor oraz dane /var/lib/pnc i /etc/nut. Zaplanuj zastępczą ochronę i wyłącz dostęp klientów, jeśli nie jest potrzebny. Ponowna czysta instalacja wykryje te pozostałości.
+- `./manage.sh uninstall --disable-protection` usuwa panel, ochronę, konto, regułę sudo i hasło administratora. Po usunięciu usługi aliasów klienci muszą używać podstawowej nazwy UPS. Pozostawia NUT (przy wielu UPS-ach tylko na loopback, przy jednym z dotychczasowym adresem nasłuchu), maskę nut-monitor oraz dane /var/lib/pnc i /etc/nut. Zaplanuj zastępczą ochronę i wyłącz dostęp klientów, jeśli nie jest potrzebny. Ponowna czysta instalacja wykryje te pozostałości.
 
 ## Pełne usunięcie
 

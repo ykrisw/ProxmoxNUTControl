@@ -1,13 +1,11 @@
 name: Mint offline AppImage check
 on:
+  workflow_call:
   workflow_dispatch:
     inputs:
       build:
         required: true
         type: string
-  push:
-    branches: [release-1.0.5]
-    paths: [.github/workflows/mint.yml]
 permissions:
   contents: read
   actions: read
@@ -19,7 +17,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: ${{ inputs.build || '50663341841' }}
+          run-id: ${{ inputs.build || github.run_id }}
           name: pnc-ubuntu-22.04
       - name: Verify Mint Cinnamon ISO
         run: |
@@ -52,4 +50,4 @@ jobs:
           sleep 2
           sudo mkdir -p mint/tmp/.X11-unix
           sudo mount --bind /tmp/.X11-unix mint/tmp/.X11-unix
-          sudo env DISPLAY=:99 HOME=/tmp chroot --userspec=1000:1000 mint /tmp/test.AppImage --smoke
+          sudo timeout 90 env DISPLAY=:99 HOME=/tmp chroot --userspec=1000:1000 mint /tmp/test.AppImage --smoke

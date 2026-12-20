@@ -1,3 +1,24 @@
+# ProxmoxNUTControl 1.0.5
+
+Baza v1.0.4, af33262167b958de75930d67f9410a07908e735e. Zakres obejmuje instalatory stacji administratora, wejście hasła z potoku w manage.sh i oznaczenie wersji panelu. Mechanizmy ochrony, komunikacja NUT, USB, HTTPS i sesje zachowują implementację 1.0.4.
+
+| Próba | Wynik | Środowisko i zakres |
+|---|---|---|
+| Python serwera | 155/155 | 154 wcześniejsze oraz nowy test rzeczywistego zapisu hasła z potoku. APT, konta, udev i usługi PVE symulowane |
+| desktop/tests | 19/19 | Lokalne SSH Paramiko, klucz szyfrowany, hasło, odmowa, błędne dane, zmiana odcisku przed autoryzacją, niedostępny port, przerwanie, transmisja, walidacja i integralność. Operacje PVE symulowane. Archiwa, metadane i kopia w katalogach tymczasowych |
+| Instalacja i odzyskiwanie | PASS w symulacji | Skrypt z tagu v1.0.4, błąd restartu, rollback, aktualizacja, porównanie konfiguracji i TLS, pełne usunięcie, kontrola oraz reinstalacja |
+| Ochrona i USB | PASS w symulacji | Preflight odrzuca niedozwolone operacje, testy OB/OL, FSD, zaniku komunikacji, urządzeń obecnych i nieobecnych, praw USB i kont należą do powyższych zestawów |
+| test-nut.sh, integration_multi.py | PASS | Rzeczywiste procesy NUT, symulowane źródła, 21 klientów w jednym teście, sześć sterowników i ośmiu klientów w drugim, izolacja aliasów i FSD |
+| HTTPS | PASS | Lokalny Gunicorn, Firefox i Chromium, wyjątek dla witryny, diagnostyka i zmiana hasła PL/EN. Pięć dodatkowych prób Firefox z certyfikatem testowym obejmuje kreator, ponowienie, sesje, motywy, urządzenia i statusy |
+| Kontrole | PASS | ShellCheck, node --check, test_status.js, udevadm verify, git diff --check |
+| GUI | Próby uruchomienia | Windows Server 2022 x64, macOS 15 ARM64, Ubuntu 22.04 x64. Testy okna i osadzonego pakietu. AppImage uruchomiony także z systemem plików Linux Mint Cinnamon 22.3 w chroot bez FUSE z Xvfb. Wynik konkretnej kompilacji w GitHub Actions |
+
+Brak wdrożenia 1.0.5 na rzeczywistym PVE, fizycznej próby USB, rzeczywistej awarii zasilania, wyłączania klientów, odtwarzania na TrueNAS oraz testu interaktywnego na komputerach użytkownika. Nie sprawdzono SmartScreen, Gatekeeper, dwukliku w Nemo ani polityk lokalnej zapory. Brak certyfikatów Authenticode, Developer ID i notaryzacji. Weryfikacja ścieżek kopii zgodnie z RECOVERY.md. Nie udostępniono skryptów hosta. Wymagana próba end-to-end na izolowanym PVE 9 przed wdrożeniem produkcyjnym.
+
+English summary. 155 server and 19 installer tests passed. Loopback SSH, browser engines and NUT processes were real. PVE operations and UPS hardware were simulated. Native launches do not establish full installation success on a real PVE node. No production systems were used.
+
+---
+
 # ProxmoxNUTControl 1.0.4
 
 Baza v1.0.3 (21e6ec9d56115d5a36efda6739b6cb0fd1c8321c). Gałąź release-1.0.4. Przygotowano do zatwierdzenia. Wyniki poniżej dotyczą środowiska izolowanego poza PVE.

@@ -3,7 +3,6 @@ import base64
 import hashlib
 import ipaddress
 import json
-import os
 from pathlib import Path
 import re
 import shlex
@@ -96,6 +95,9 @@ def run(action, fields, confirm, progress):
             ip = sock.getpeername()[0]
             source = sock.getsockname()[0]
             if action == 'install':
+                if not any(ipaddress.IPv4Address(ip) in ipaddress.IPv4Network(n) for n in
+                           ('10.0.0.0/8','172.16.0.0/12','192.168.0.0/16')):
+                    raise Problem('address')
                 req.update(ip=ip, source=source, cidr=fields['cidr'], port=fields['port'],
                            admin=fields.pop('admin'))
             code = (HERE/'remote.py').read_text(encoding='utf8')

@@ -1,10 +1,10 @@
-# ProxmoxNUTControl 1.0.4
+# ProxmoxNUTControl 1.0.5
 
 ## Ograniczenia i zalecenia / Limits and recommendations
 
-Stan kodu 1.0.4. „Tak” oznacza wymóg techniczny lub zabezpieczenie w obecnej architekturze. „Nie” oznacza wybór projektu. „Częściowo” oznacza, że potrzebna jest granica, ale jej wartość można ponownie ocenić. Zalecenia nie zmieniają programu.
+Stan kodu 1.0.5. „Tak” oznacza wymóg techniczny lub zabezpieczenie w obecnej architekturze. „Nie” oznacza wybór projektu. „Częściowo” oznacza, że potrzebna jest granica, ale jej wartość można ponownie ocenić. Zalecenia nie zmieniają programu.
 
-Version 1.0.4. Yes means a technical or safety requirement in this design. No means a design choice. Partial means a boundary is useful but its value can be reviewed. Recommendations do not change the product.
+Version 1.0.5. Yes means a technical or safety requirement in this design. No means a design choice. Partial means a boundary is useful but its value can be reviewed. Recommendations do not change the product.
 
 ### Panel / Web panel — app.py, static/app.js, templates/index.html
 
@@ -117,3 +117,16 @@ Version 1.0.4. Yes means a technical or safety requirement in this design. No me
 | Konto pnc / pnc account | UID i GID 1–999, nologin, własna grupa, skan plików do 120 s / Private group, ownership scan up to 120 s | Ochrona zasobów wspólnych / Shared resources | Tak / Yes | Po usunięciu konfliktu ponowić pełne usunięcie / Retry purge after resolving conflict |
 | Konto nut / nut identity | Potwierdzone UID i GID 1–999, /var/lib/nut, powłoka nologin lub false, bez współdzielenia. Puste /run/nut i upssched. Skan find do 120 s. Pozostałości lub niepewność → kod 2 / Verified account, empty runtime paths, incomplete verification or leftovers return 2 | Nie usuwać cudzych danych / Preserve external data | Tak / Yes | Sprawdzić ostrzeżenie, nie wymuszać / Review warning, never force |
 | Symulator / Demo | Jedna lokalna instancja, HTTPS 127.0.0.1:8099, .demo, OL lub OB i 0–100%, bez rzeczywistego wyłączenia / Single local instance, no real shutdown | Izolacja / Isolation | Tak / Yes | Nie traktować jako test sprzętu / Not hardware evidence |
+
+## Instalator graficzny / Desktop installer
+
+| Obszar / Area | Ograniczenie / Limit | Zalecenie / Guidance |
+|---|---|---|
+| Architektura / Architecture | Windows x64, macOS ARM64, Linux Mint x64 | Bez macOS Intel / No Intel Mac |
+| SSH | Bezpośredni IPv4, 1–65535, hasło lub klucz plikowy obsługiwany przez Paramiko 4.0.0, bez agenta i MFA / Direct IPv4, password or file key, no agent or MFA | Sprawdź odcisk niezależnie / Independently verify host key |
+| Uprawnienia / Privileges | root lub sudo -n, Python 3 systemu PVE / root or noninteractive sudo, PVE system Python | Nie modyfikuj sudo dla wygody / Avoid widening privileges |
+| HTTPS | Adres SSH w RFC1918, CIDR obejmuje stację / Private SSH address, CIDR includes client | Bez NAT lub bastionu / No NAT or bastion |
+| Zasoby / Resources | Kontrola >32 MiB /root oraz >512 MiB /var przy instalacji, aktualizacji i kontroli / Space prechecks | Więcej na duże kopie i APT / Allow extra space for backups and APT |
+| Operacje / Operations | Aktualizacja GUI z 1.0.4. Limit bezczynności kanału 1800 s / GUI update from 1.0.4, channel idle timeout 1800 s | Po utracie połączenia sprawdź stan / Recheck after disconnect |
+| Odzyskiwanie / Recovery | Zmienione i niezarejestrowane pliki w /root zachowane / Edited and untracked recovery files retained | Sprawdź RECOVERY.md / Review RECOVERY.md |
+| Dystrybucja / Distribution | Brak Authenticode, Developer ID i notaryzacji / No publisher signature or notarization | Sumy z zaufanego źródła / Verify trusted digests |

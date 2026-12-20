@@ -72,8 +72,8 @@ conflict(){
 }
 password(){
   if [[ ${PNC_DESKTOP:-} == 1 ]]; then
-    PNC_HOST=yes /usr/bin/python3 "$base/app.py" password <&8
-    exec 8<&-
+    printf '%s\n' "$desktop_admin" "$desktop_repeat" | PNC_HOST=yes /usr/bin/python3 "$base/app.py" password
+    unset desktop_admin desktop_repeat
   else
     PNC_HOST=yes /usr/bin/python3 "$base/app.py" password
   fi
@@ -309,7 +309,12 @@ case ${1:-} in
   else
     /usr/bin/python3 -I lan.py check "${@:3}"
   fi
-  if [[ ${PNC_DESKTOP:-} == 1 ]]; then exec 8<&0 </dev/null; fi
+  if [[ ${PNC_DESKTOP:-} == 1 ]]; then
+    unset desktop_admin desktop_repeat
+    IFS= read -r desktop_admin
+    IFS= read -r desktop_repeat
+    exec </dev/null
+  fi
   apt-get update
   if [[ ! -d $state ]]; then
     staging=$(mktemp -d "$state.tmp.XXXXXX")

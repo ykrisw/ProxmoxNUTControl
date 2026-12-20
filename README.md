@@ -1,4 +1,4 @@
-# ProxmoxNUTControl 1.0.4
+# ProxmoxNUTControl 1.0.5
 
 [Ograniczenia i zalecenia](LIMITS.md) · Autor Krzysztof Wojciechowski · [Licencja MIT](LICENSE)
 
@@ -6,6 +6,30 @@
 
 Panel PL/EN dla UPS-ów USB, RS-232, SNMP, zdalnych NUT i apcupsd na samodzielnym węźle Proxmox VE.
 Przed wdrożeniem przeprowadź próbę na odizolowanym węźle laboratoryjnym. [Architektura](ARCHITECTURE.md) · [Raport testów](TEST-REPORT.md)
+
+## Instalacja graficzna
+
+Wybierz jeden plik z prywatnego wydania. Na komputerze nie trzeba instalować Pythona ani klienta SSH. Porównaj SHA-256 z raportem. GitHub może zamienić spacje w nazwach na kropki.
+
+| System | Uruchomienie |
+|---|---|
+| Windows x86-64 | Otwórz **ProxmoxNUTControl 1.0.5.exe**. SmartScreen może ostrzec o nieznanym wydawcy. |
+| macOS Apple Silicon | Otwórz **ProxmoxNUTControl 1.0.5.dmg**, następnie aplikację z obrazu. Tylko ARM64. |
+| Linux Mint x86-64 | We właściwościach **ProxmoxNUTControl 1.0.5.AppImage** zezwól na uruchamianie jako programu i otwórz plik. Automatyczne rozpakowanie podczas pracy zastępuje FUSE. Potrzebny wykonywalny katalog tymczasowy. |
+
+Brak podpisu Authenticode i notaryzacji Apple. Podpis techniczny ad hoc nie potwierdza tożsamości autora. Przy ostrzeżeniu zweryfikuj źródło, sumę i zasady organizacji. Gatekeeper może wymagać zezwolenia na tę aplikację w Prywatność i ochrona. Nie wyłączaj zabezpieczeń systemu.
+
+1. Wpisz prywatny IPv4 lub nazwę węzła, port SSH (domyślnie 22) i użytkownika root. Użyj hasła albo wybierz klucz prywatny i podaj jego hasło, jeśli jest szyfrowany. Alternatywnie konto musi już mieć uprawnienia sudo bez hasła do uruchomienia instalatora. Program nie nadaje uprawnień.
+2. Wybierz **Sprawdź połączenie**. Przy pierwszym połączeniu porównaj pełny odcisk SHA-256 klucza SSH z niezależnym, zaufanym źródłem. Potwierdź wyłącznie zgodny odcisk. Zmiana klucza blokuje połączenie. Po zweryfikowanej wymianie klucza administrator może usunąć odpowiedni zapis z katalogu .pnc-hosts w profilu użytkownika. Plik jest nazwany skrótem SHA-256 nazwy hosta małymi literami, dla niestandardowego portu w postaci [host]:port.
+3. Sprawdź wersję i wybierz **Sprawdź zgodność**. Hasła są czyszczone po każdym uruchomieniu operacji. Wpisz ponownie dane potrzebne do kolejnej czynności. Możesz też od razu wybrać instalację, która uruchamia kontrole automatycznie.
+4. Przy nowej instalacji wybierz wolny port HTTPS (8443) i prywatną podsieć CIDR obejmującą komputer, np. 192.168.1.0/24 lub jego adres z /32. Wpisz dwukrotnie hasło panelu i wybierz **Zainstaluj**. Nie zamykaj okna. UPS i klientów skonfigurujesz w panelu.
+5. Wybierz **Otwórz panel**. Przy certyfikacie samopodpisanym porównaj odcisk TLS z wynikiem instalacji przed akceptacją wyjątku dla tej witryny. To inny odcisk niż odcisk SSH. Po ponownym uruchomieniu instalatora użyj Sprawdź połączenie, aby odczytać URL i odcisk.
+6. Z wersji 1.0.4 wybierz **Aktualizuj** w oknie serwisowym przy OL. Instalator zachowa ustawienia i utworzy lokalną kopię przed zmianami. Po błędzie sprawdź wersję i stan usług. Przy zerwaniu SSH operacja może trwać dalej. Poczekaj i sprawdź stan, następnie ponów przerwaną instalację z tym samym adresem, portem i CIDR. Jeśli hasło już zapisano, pozostaje dotychczasowe.
+7. **Odinstaluj** po potwierdzeniu wyłącza ochronę i wykonuje pełne usuwanie. Najpierw zapewnij niezależną ochronę i przenieś kopie poza host. Instalator graficzny usuwa własne niezmienione pliki odzyskiwania, zachowuje cudze lub zmienione i raportuje wynik. Po konflikcie usuń przyczynę i ponów operację. W przypadku awarii APT lub usług może być potrzebna pomoc administratora hosta.
+
+Zapora pozostaje bez zmian. Zezwól tylko stacji administratora na TCP portu SSH i dozwolonej podsieci na TCP portu panelu. Dla klientów NUT ogranicz TCP 3493 do ich adresów. Host wymaga DNS i dostępu do własnych repozytoriów APT. Używaj bezpośredniego połączenia LAN bez translacji adresów.
+
+[Backup i odtworzenie hosta na TrueNAS](RECOVERY.md) · [Budowanie i testowanie instalatorów](BUILD.md)
 
 ## Hasło administratora
 
@@ -36,7 +60,7 @@ pojawić się pojedynczy wpis SIM POWER OFF. Symulator nie otwiera portu NUT.
 
 ## Wdrożenie produkcyjne na samodzielnym Proxmox VE 9
 
-**Zakres.** Wersja 1.0.4 jest przeznaczona dla samodzielnych węzłów. Klaster i migracja z obcej instalacji NUT nie są obsługiwane. W istniejącej instalacji ProxmoxNUTControl użyj procedury aktualizacji.
+**Zakres.** Wersja 1.0.5 jest przeznaczona dla samodzielnych węzłów. Klaster i migracja z obcej instalacji NUT nie są obsługiwane. W istniejącej instalacji ProxmoxNUTControl użyj procedury aktualizacji.
 
 1. **Przed wdrożeniem** sprawdź w laboratorium konkretny UPS, sterownik, firmware i klientów. Przetestuj OB, powrót OL, utratę komunikacji, restart i zamknięcie gości. Zmierz czas zamykania VM i LXC pod obciążeniem. Dobierz próg z zapasem na klientów i zużycie baterii. Próby zaniku i FSD wykonuj poza produkcją.
 2. **W oknie serwisowym** zapewnij konsolę niezależną od panelu, sprawdzone kopie poza hostem i zastępczą ochronę. Upewnij się, że przełączniki i zdalne źródła pozostaną zasilane. Ogranicz porty zaporą przed uruchomieniem usług.
@@ -53,13 +77,13 @@ dostęp do konsoli. Zweryfikuj źródła przed uruchomieniem jako root.
 Po pobraniu obu plików z GitHuba przywróć spacje w nazwach. W katalogu pobierania wykonaj
 
 ```bash
-mv -n ProxmoxNUTControl.1.0.4.tar.gz "ProxmoxNUTControl 1.0.4.tar.gz"
-mv -n ProxmoxNUTControl.1.0.4.tar.gz.sha256 "ProxmoxNUTControl 1.0.4.tar.gz.sha256"
+mv -n ProxmoxNUTControl.1.0.5.tar.gz "ProxmoxNUTControl 1.0.5.tar.gz"
+mv -n ProxmoxNUTControl.1.0.5.tar.gz.sha256 "ProxmoxNUTControl 1.0.5.tar.gz.sha256"
 ```
 
-Pobierz przekazane pliki `ProxmoxNUTControl 1.0.4.tar.gz` i `ProxmoxNUTControl 1.0.4.tar.gz.sha256`. Suma dotyczy instalatora. W katalogu z oboma plikami wykonaj `sha256sum -c "ProxmoxNUTControl 1.0.4.tar.gz.sha256"`. Przy rozbieżności przerwij instalację.
+Pobierz przekazane pliki `ProxmoxNUTControl 1.0.5.tar.gz` i `ProxmoxNUTControl 1.0.5.tar.gz.sha256`. Suma dotyczy instalatora. W katalogu z oboma plikami wykonaj `sha256sum -c "ProxmoxNUTControl 1.0.5.tar.gz.sha256"`. Przy rozbieżności przerwij instalację.
 Przenieś archiwum na węzeł i rozpakuj w pustym katalogu przez
-`tar -xzf "/root/ProxmoxNUTControl 1.0.4.tar.gz" --strip-components=1`. Skrypt korzysta z lokalnych
+`tar -xzf "/root/ProxmoxNUTControl 1.0.5.tar.gz" --strip-components=1`. Skrypt korzysta z lokalnych
 plików i repozytoriów APT. Na PVE nie potrzeba Git, konta ani tokenu GitHub.
 Przed instalacją ogranicz port panelu w zaporze do stacji administratora.
 Poniższy przykład wymaga podmiany IP hosta, portu HTTPS i sieci administratora.
@@ -79,7 +103,7 @@ sudo, instaluje aplikację w /opt/pnc i pyta o hasło. Maskuje nut-monitor,
 aby upsmon nie realizował równoległej polityki wyłączania. Przy przerwanej
 instalacji uruchom ponownie `./manage.sh check`, a następnie to samo polecenie instalacji. Instalator rozpoznaje znacznik rozpoczętej instalacji, a w starszej wersji także przerwę przed ustawieniem hasła po wdrożeniu plików PNC. Nie przejmuje działającej konfiguracji NUT. Jeśli dpkg zgłasza błąd, najpierw sprawdź stan pakietów. Do działającej instalacji używaj `update`.
 
-## Aktualizacja z 1.0.3 do 1.0.4
+## Aktualizacja z 1.0.4 do 1.0.5
 
 1. Zapewnij konsolę i okno serwisowe. W Diagnostyce wykonaj kopię. Zabezpiecz kopię poza hostem, w tym dane z `/var/lib/pnc`, `/etc/nut` i `/etc/pnc`. Zawierają hasła i klucz prywatny. Zachowaj poprzedni instalator.
 2. Sprawdź OL dla każdego UPS-a i brak oczekującego wyłączenia. Zdalne FSD blokuje aktualizację nawet przy OL. Najpierw ustal przyczynę na serwerze nadrzędnym. Uruchom poniższe polecenia jako root z nowego, osobno rozpakowanego katalogu.
@@ -208,7 +232,7 @@ Kreator pojawia się przy pierwszym uruchomieniu bez zapisanej konfiguracji. Pó
 
 ### Profile
 
-| System | Zachowanie 1.0.4 |
+| System | Zachowanie 1.0.5 |
 |---|---|
 | QNAP QTS i QuTS hero | Dodanie urządzenia udostępnia `qnapups`. Odczyt bez LOGIN jest możliwy. Nie ma domyślnego hasła QNAP. Jeżeli konkretne oprogramowanie wymaga `admin`, użyj istniejącego konta albo dodaj je z właściwym hasłem w Ustawieniach. Odpowiedź `ERR VAR-NOT-SUPPORTED` na poprawne `GET VAR` dla znanego UPS potwierdza komunikację. Klient otrzymuje oryginalny błąd bez zastępczej wartości. |
 | Synology DSM | Alias `ups`. Dla aktywnego profilu LAN, jeśli nie ma własnego konta upsmon ani monuser, powstaje wyłącznie secondary `upsmon` ze znanym hasłem zgodności `secret`. Usługa LAN dopuszcza ten login i wariant `monuser` wyłącznie z adresów DSM. Po usunięciu ostatniego DSM konto automatyczne znika. Ręcznie zdefiniowane konta mają pierwszeństwo i własne hasła. |

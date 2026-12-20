@@ -1,4 +1,4 @@
-# ProxmoxNUTControl 1.0.4
+# ProxmoxNUTControl 1.0.5
 Jedna instalacja obsługuje wiele źródeł i jeden niezależny węzeł PVE.
 Panel Gunicorn (konto pnc, HTTPS na prywatnym IPv4 i porcie z /etc/pnc/lan.env) przekazuje żądania JSON na stdin
 jednego programu sudo. Program waliduje dane ponownie, blokuje równoległe
@@ -47,3 +47,9 @@ Przed zmianą plików zapisywany jest prywatny dziennik transakcji /etc/pnc/tls.
 Reguła 61-pnc-usb uruchamia obserwację przed regułą 62 NUT oraz po przetworzeniu zdarzenia add/change. Uprawnienia nadaje udev. W /run/pnc-usb zapisywane są pierwotne i potwierdzone atrybuty. Klucz wiąże rozruch, ścieżkę i inode sysfs, VID/PID, skrót numeru seryjnego oraz urządzenie i inode w /dev. Po restarcie nowe węzły otrzymują osobną ewidencję. Odtwarzanie używa przypiętego deskryptora. Stan etapów deinstalacji i tożsamości kont pozostaje w /var/lib/pnc do weryfikacji.
 
 Zmiana hasła korzysta z kontroli sesji, pochodzenia żądania i limitu prób. Panel przekazuje dane na stdin istniejącego RPC. Proces uprzywilejowany blokuje równoległe operacje administracyjne, weryfikuje hasło i atomowo zapisuje nowy skrót root:pnc 0640. Poprzednie identyfikatory sesji przestają pasować.
+
+## 1.0.5
+
+desktop/gui.py obsługuje formularz Tk i pytania o zaufanie w głównym wątku. Wątek roboczy desktop/client.py zestawia SSH przez Paramiko. Pierwszy klucz wymaga jawnego potwierdzenia. Kolejne połączenia sprawdzają lokalny odcisk przypisany do hosta i portu. Polecenie SSH zawiera wyłącznie stały kod desktop/remote.py. Dane i archiwum w JSON płyną przez stdin bez PTY. Parametry manage.sh są oddzielnymi argumentami. Hasło trafia potokiem do istniejącego mechanizmu zapisu. Zakończenie sesji nie jest równoznaczne z wycofaniem operacji.
+
+Agent weryfikuje warunki przed zapisem, blokuje równoległe operacje GUI przez flock katalogu /root, weryfikuje SHA-256 i typy wpisów tar. Używa prywatnego katalogu tymczasowego. Po powodzeniu zachowuje trzy pliki lub katalogi odzyskiwania w /root. Ewidencja obejmuje tylko nowo utworzone ścieżki. GUI przy pełnym usuwaniu porównuje metadane i zawartość z pakietem. Tradycyjny manage.sh pozostawia nośniki instalacyjne administratorowi. Mechanizmy ochrony i panel działają samodzielnie po zamknięciu GUI.

@@ -1,4 +1,10 @@
-# ProxmoxNUTControl 1.0.4
+# ProxmoxNUTControl 1.0.5
+
+## 1.0.5
+
+Użytkownik potwierdził produkcyjne działanie 1.0.4. Poniższy plan 1.0.4 jest historyczny. Nowy zakres prób obejmuje transfer SSH z każdego systemu, odcisk hosta, czystą instalację z USB i bez USB, przerwanie łącza, wznowienie, aktualizację, kontrolę kopii na odizolowanym hoście oraz pełne usuwanie. Nie testowano 1.0.5 na produkcji.
+
+The user reported production use of 1.0.4. New 1.0.5 desktop deployment and recovery still need end-to-end verification on an isolated PVE host.
 
 ## PVE 9.3.1 — obserwacje użytkownika z 1.0.3
 

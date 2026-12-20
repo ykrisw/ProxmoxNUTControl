@@ -7,7 +7,25 @@ on:
 permissions:
   contents: read
 jobs:
+  payload:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12.10'
+      - run: python desktop/build.py --server
+      - run: python -m pip install -r desktop/requirements.txt
+      - run: PYTHONPATH=desktop python -m unittest discover -v desktop/tests
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pnc-server
+          retention-days: 14
+          path: dist/
   build:
+    needs: payload
     strategy:
       fail-fast: false
       matrix:
@@ -24,7 +42,11 @@ jobs:
       - if: runner.os == 'Linux'
         run: sudo apt-get update -qq && sudo apt-get install -y squashfs-tools xvfb xauth
       - run: python -m pip install -r desktop/requirements.txt
-      - run: python desktop/build.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: pnc-server
+          path: dist
+      - run: python desktop/build.py --input
       - uses: actions/upload-artifact@v4
         with:
           name: pnc-${{ matrix.os }}
@@ -34,5 +56,40 @@ jobs:
             dist/*.exe
             dist/*.dmg
             dist/*.AppImage
-            dist/*.tar.gz
-            dist/*.sha256
+  mint:
+    needs: build
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/mint.yml
+  stage:
+    needs: build
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/release-1.0.5'
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: pnc-*
+          merge-multiple: true
+          path: files
+      - name: Verify five files and attach only to an existing unpublished draft
+        working-directory: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -eu
+          name='ProxmoxNUTControl 1.0.5'
+          sha256sum -c "$name.tar.gz.sha256"
+          sha256sum * >> "$GITHUB_STEP_SUMMARY"
+          if [[ $(gh release view v1.0.5 --json isDraft --jq .isDraft 2>/dev/null) != true ]]; then exit 0; fi
+          test "$(gh api repos/$GH_REPO/commits/release-1.0.5 --jq .sha)" = "$GITHUB_SHA"
+          args=()
+          for ext in exe dmg AppImage tar.gz tar.gz.sha256; do
+            f="$name.$ext"
+            test -s "$f"
+            args+=("$f#$f")
+          done
+          gh release upload v1.0.5 "${args[@]}" --clobber

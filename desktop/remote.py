@@ -91,16 +91,43 @@ def files(path):
     return {x.name: files(x) for x in path.iterdir()}
 
 
-def keep(folder):
+def reserve(folder):
     # Never overwrite unrelated recovery material. Publish by rename on the same FS.
     for src in folder.iterdir():
         dst = ROOT/src.name
         if os.path.lexists(dst):
             require(files(src) == files(dst), 'reserved')
+
+
+def keep(folder):
+    reserve(folder)
     for src in list(folder.iterdir()):
         dst = ROOT/src.name
         if not os.path.lexists(dst):
             src.rename(dst)
+
+
+def identity(path):
+    st = path.lstat()
+    return [st.st_dev, st.st_ino, st.st_uid, st.st_gid, st.st_mtime_ns]
+
+
+def cleanup_recovery(folder, evidence):
+    retained = []
+    for src in folder.iterdir():
+        dst = ROOT/src.name
+        if not os.path.lexists(dst):
+            continue
+        try:
+            if evidence.get(src.name) != identity(dst) or files(dst) != files(src):
+                retained.append(src.name)
+            elif src.is_dir():
+                shutil.rmtree(dst)
+            else:
+                dst.unlink()
+        except (OSError, Failure):
+            retained.append(src.name)
+    return retained
 
 
 def backup():
@@ -110,6 +137,7 @@ def backup():
             for path in [Path('/etc/nut'), Path('/etc/pnc'), APP, STATE]:
                 archive.add(path, filter=lambda m: None if m.name in (
                     tmp.lstrip('/'), str(STATE/out.name).lstrip('/')) else m)
+        out.chmod(0o600)
         with tarfile.open(out) as archive:
             require('etc/pnc/admin' in archive.getnames(), 'backup')
         out.replace(STATE/out.name)
@@ -121,6 +149,7 @@ def safe():
 
 def execute(req):
     action = req['action']
+    ledger = STATE/'desktop-recovery.json'
     require(os.geteuid() == 0, 'root')
     current = inventory()
     if action == 'connect':
@@ -151,10 +180,13 @@ def execute(req):
             require(current not in ('unknown','purging'), 'exists')
             return dict(version=current, **(panel() if current.startswith('1.') else {}))
         if action == 'remove':
+            evidence = json.loads(ledger.read_bytes()) if ledger.is_file() else {}
             command('./manage.sh','uninstall','--disable-protection','--purge-nut',
                     cwd=tree, error='remove')
             command('./manage.sh','check',cwd=tree,error='retained')
-            return dict(version='removed')
+            return dict(version='removed', retained=cleanup_recovery(folder, evidence))
+        reserve(folder)
+        missing = [src.name for src in folder.iterdir() if not os.path.lexists(ROOT/src.name)]
         if action == 'install':
             ip = str(ipaddress.IPv4Address(req['ip']))
             port = str(int(req['port']))
@@ -168,8 +200,11 @@ def execute(req):
         else:
             args, data = ['update'], None
             backup()
+        command('./manage.sh', *args, cwd=tree, data=data, error=action)
         keep(folder)
-        command('./manage.sh', *args, cwd=ROOT/NAME, data=data, error=action)
+        if missing:
+            ledger.write_text(json.dumps({n:identity(ROOT/n) for n in missing}))
+            ledger.chmod(0o600)
         require(inventory() == '1.0.5', 'verify')
         command('systemctl','is-active','--quiet','pnc-web',error='verify')
         command('systemctl','is-active','--quiet','pnc-guard',error='verify')
@@ -178,15 +213,15 @@ def execute(req):
 
 
 if __name__ == '__main__':
-    os.umask(0o077)
+    os.umask(0o022)
     os.environ['PATH'] = '/usr/sbin:/usr/bin:/sbin:/bin'
     os.environ['DEBIAN_FRONTEND'] = 'noninteractive'
     signal.signal(signal.SIGHUP, signal.SIG_IGN)
     try:
         request = json.load(sys.stdin.buffer)
-        with open('/run/pnc-desktop.lock', 'a') as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            result = execute(request)
+        lock = os.open(ROOT, os.O_RDONLY | os.O_DIRECTORY)
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        result = execute(request)
     except Failure as exc:
         result = dict(error=str(exc))
     except BlockingIOError:

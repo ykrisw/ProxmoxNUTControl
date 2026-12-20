@@ -1,6 +1,5 @@
 import os
 import queue
-import socket
 import sys
 import threading
 import tkinter as tk
@@ -47,7 +46,7 @@ ACTIONS = dict(connect='Sprawdź połączenie|Test connection',check='Sprawdź z
                install='Zainstaluj|Install',update='Aktualizuj|Update',remove='Odinstaluj|Uninstall')
 STATE = dict(empty='Brak instalacji|Not installed',partial='Przerwana instalacja • ponów instalację|Incomplete • retry installation',
              purging='Niepełne usunięcie • ponów|Incomplete purge • retry',unknown='Nieznana wersja|Unknown version',
-             removed='Usunięto • kontrola konfliktów zakończona. Kopie odzyskiwania w /root zachowane.|Removed • conflict check passed. Recovery copies retained in /root.')
+             removed='Usunięto PNC i zarządzany NUT. Kontrola konfliktów zakończona.|PNC and managed NUT removed. Conflict check passed.')
 FIELDS = dict(host='Adres IP lub nazwa hosta PVE|PVE IP address or hostname',ssh='Port SSH|SSH port',
               user='Użytkownik SSH|SSH user',secret='Hasło SSH lub klucza|SSH password or key passphrase',
               port='Port HTTPS|HTTPS port',cidr='Dozwolona podsieć IPv4 (CIDR)|Allowed IPv4 network (CIDR)',
@@ -62,6 +61,7 @@ class Window:
         self.events = queue.Queue()
         self.fields = {k:tk.StringVar(value={'ssh':'22','user':'root','port':'8443'}.get(k,'')) for k in [*FIELDS,'key']}
         self.url = ''
+        self.sized = False
         self.status = ''
         root.protocol('WM_DELETE_WINDOW',lambda: None if self.busy else root.destroy())
         self.draw()
@@ -72,7 +72,8 @@ class Window:
 
     def toggle(self,key):
         setattr(self,key,not getattr(self,key))
-        self.status = ''
+        if key == 'en':
+            self.status = (self.url+'\nTLS SHA-256\n'+self.fingerprint) if self.url else ''
         self.draw()
 
     def draw(self):
@@ -132,7 +133,8 @@ class Window:
         width = max(main.winfo_reqwidth()+50,720)
         height = main.winfo_reqheight()+10
         self.root.minsize(min(width,620),380)
-        if not self.root.winfo_viewable():
+        if not self.sized:
+            self.sized = True
             self.root.geometry(f'{min(width,self.root.winfo_screenwidth())}x{min(height,self.root.winfo_screenheight()-85)}')
 
     def show(self,text):
@@ -141,6 +143,8 @@ class Window:
         self.log.delete('1.0','end')
         self.log.insert('1.0',text)
         self.log.configure(state='disabled')
+        if self.busy:
+            self.log.master.master.yview_moveto(1)
 
     def choose(self):
         path = filedialog.askopenfilename()
@@ -152,7 +156,17 @@ class Window:
         if not self.url or self.endpoint != self.fields['host'].get():
             self.show(self.t('Najpierw sprawdź połączenie.|Test the connection first.'))
             return
-        webbrowser.open(self.url)
+        if sys.platform.startswith('linux') and getattr(sys, 'frozen', False):
+            original = os.environ.pop('LD_LIBRARY_PATH', None)
+            try:
+                if 'LD_LIBRARY_PATH_ORIG' in os.environ:
+                    os.environ['LD_LIBRARY_PATH'] = os.environ['LD_LIBRARY_PATH_ORIG']
+                webbrowser.open(self.url)
+            finally:
+                if original is not None:
+                    os.environ['LD_LIBRARY_PATH'] = original
+        else:
+            webbrowser.open(self.url)
 
     def start(self,action):
         fields = {k:v.get() for k,v in self.fields.items()}
@@ -162,17 +176,18 @@ class Window:
             self.show(self.t(ERRORS[str(exc)]))
             return
         if action in ('remove','update'):
-            warning = ('Wyłączysz ochronę i usuniesz konfigurację, kopie PNC oraz zarządzany NUT. Kontynuować?|Disable protection and delete configuration, PNC backups and managed NUT?'
+            warning = ('Wyłączysz ochronę i usuniesz konfigurację, kopie PNC, własne pliki odzyskiwania i zarządzany NUT. Kontynuować?|Disable protection and delete configuration, PNC backups, managed recovery files and NUT?'
                        if action=='remove' else 'Aktualizacja chwilowo restartuje usługi PNC. Kontynuować?|Update briefly restarts PNC services. Continue?')
             if not messagebox.askyesno(self.t(ACTIONS[action]),host+'\n'+self.t(warning),default='no'):
                 return
+        self.action = action
         self.busy = True
         self.url = self.status = ''
         self.endpoint = fields['host']
         for k in ('admin','repeat','secret'):
             self.fields[k].set('')
-        fields.pop('repeat',None) if action != 'install' else None
         if action != 'install':
+            fields.pop('repeat')
             fields.pop('admin')
         self.draw()
         threading.Thread(target=self.worker,args=(action,fields),daemon=True).start()
@@ -207,11 +222,17 @@ class Window:
                     self.status = self.t(ERRORS.get(data['error'],ERRORS['lost']))
                 else:
                     v = data['version']
-                    self.status = '✓ '+self.t(STATE.get(v, 'ProxmoxNUTControl '+v))
+                    completed = {'connect':'Połączono|Connected','check':'System zgodny|System compatible',
+                                 'install':'Zainstalowano|Installed','update':'Zaktualizowano|Updated'}
+                    self.status = '✓ '+(self.t(completed[self.action])+' • ' if self.action in completed else '')+self.t(STATE.get(v, 'ProxmoxNUTControl '+v))
+                    if data.get('retained'):
+                        self.status += self.t('\nZachowano zmienione lub cudze pliki w /root/ |\nChanged or unowned files retained in /root/ ')+', '.join(data['retained'])
                     self.url = data.get('url','')
                     if self.url:
+                        self.fingerprint = data['fingerprint']
                         self.status += '\n'+self.url+'\nTLS SHA-256\n'+data['fingerprint']+'\n'+self.t('Porównaj odcisk w przeglądarce.|Compare the fingerprint in the browser.')
                 self.draw()
+                self.log.master.master.yview_moveto(1)
             else:
                 self.show(self.t('Łączenie SSH…|Connecting via SSH…' if kind=='ssh' else
                                  'Trwa operacja. Nie zamykaj instalatora.|Working. Keep this window open.'))
@@ -223,6 +244,12 @@ if __name__ == '__main__':
     window = Window(root)
     if '--smoke' in sys.argv:
         client.bundle()
+        root.update()
+        if root.winfo_width() < 600 or not window.log.winfo_ismapped():
+            raise RuntimeError('Installer window unavailable')
+        window.action = 'connect'
+        window.events.put(('done',dict(version='1.0.5',url='https://127.0.0.1:8443/',fingerprint=':'.join(['AA']*32))))
+        window.poll()
         for mode in ('light','en','light','en'):
             window.toggle(mode)
             root.update()

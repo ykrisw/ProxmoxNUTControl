@@ -1,10 +1,34 @@
-# ProxmoxNUTControl 1.0.4
+# ProxmoxNUTControl 1.0.5
 
 [Limits and recommendations](LIMITS.md) · Author Krzysztof Wojciechowski · [MIT License](LICENSE)
 
 [Polski](README.md) · [Test report](TEST-REPORT.md) · [Lab evidence](LAB-PVE9.md)
 
 Test on an isolated standalone Proxmox VE 9 lab host before deployment. Keep a local console and independent power protection available. No container, VM or public repository is required. Do not use on a cluster or existing third-party NUT installation. There is no import or migration of unmanaged NUT.
+
+## Graphical installation
+
+Download one file from the private release. No local Python or SSH client installation is required. Verify its SHA-256 against the report. GitHub can replace spaces with dots.
+
+| Platform | Start |
+|---|---|
+| Windows x86-64 | Open **ProxmoxNUTControl 1.0.5.exe**. SmartScreen may flag an unknown publisher. |
+| Apple Silicon macOS | Open **ProxmoxNUTControl 1.0.5.dmg** and launch the application inside. ARM64 only. |
+| Linux Mint x86-64 | Allow execution in file properties and open **ProxmoxNUTControl 1.0.5.AppImage**. Automatic extraction requires an executable temporary directory. FUSE is unnecessary. |
+
+No Authenticode or Apple notarization. Ad hoc signing does not establish publisher identity. Check source, hashes and organizational policy. Gatekeeper may require per-app approval in Privacy & Security. Keep system security enabled.
+
+1. Enter a private PVE IPv4 or hostname, SSH port (22) and root. Supply a password or choose your private key and enter its passphrase if encrypted. Another user requires existing passwordless sudo for the installer. No privileges are granted.
+2. Select **Test connection**. Compare the SSH SHA-256 fingerprint with a trusted independent source before accepting. Changed keys are blocked. After verified rotation an administrator can remove the corresponding record from .pnc-hosts in the home directory. Names are SHA-256 of the lowercase hostname or [host]:port for nonstandard ports.
+3. Review the detected version and select **Check compatibility**. Passwords are cleared on each operation. Enter credentials again for the next action. You can also select Install directly to run the checks automatically.
+4. For a fresh install enter an available HTTPS port (8443), an allowed private IPv4 CIDR containing this computer such as 192.168.1.0/24 or its address with /32, and the panel password twice. Select **Install** and keep the window open.
+5. **Open panel** and compare the TLS fingerprint before accepting a self-signed site exception. This fingerprint differs from SSH. Configure UPS sources and clients in the panel. Use Test connection to display the URL and fingerprint again.
+6. Select **Update** from 1.0.4 during a maintenance window on mains. The installer takes a local backup and preserves settings. After failure check version and services. Work may continue if SSH drops. Wait, check status and resume with identical IP, port and CIDR. A previously saved admin password remains in effect.
+7. **Uninstall** disables protection and performs a full purge after confirmation. Provide alternative protection and move backups off-host first. The graphical installer removes its own unchanged recovery files and reports retained material. Resolve conflicts before retrying. Package or system service failures can require host administrator assistance.
+
+Firewall settings stay unchanged. Permit SSH TCP only from the management workstation, HTTPS TCP from the allowed network and TCP 3493 only from NUT clients. PVE needs DNS and access to its APT repositories. Use a direct LAN connection without NAT.
+
+[TrueNAS host backup and recovery](RECOVERY.md) · [Build instructions](BUILD.md)
 
 ## Administrator password
 
@@ -28,14 +52,14 @@ Use the upgrade procedure for an existing ProxmoxNUTControl deployment.
 After downloading both files from GitHub, restore the spaces in their names. In the download directory run
 
 ```bash
-mv -n ProxmoxNUTControl.1.0.4.tar.gz "ProxmoxNUTControl 1.0.4.tar.gz"
-mv -n ProxmoxNUTControl.1.0.4.tar.gz.sha256 "ProxmoxNUTControl 1.0.4.tar.gz.sha256"
+mv -n ProxmoxNUTControl.1.0.5.tar.gz "ProxmoxNUTControl 1.0.5.tar.gz"
+mv -n ProxmoxNUTControl.1.0.5.tar.gz.sha256 "ProxmoxNUTControl 1.0.5.tar.gz.sha256"
 ```
 
-Use a clean node with active pve-guests, working Debian and PVE package sources, a fixed private IPv4 address and no other UPS shutdown manager. Inspect package changes before installation. Obtain `ProxmoxNUTControl 1.0.4.tar.gz` and `ProxmoxNUTControl 1.0.4.tar.gz.sha256`. The checksum applies only to the attached installer. Verify it using `sha256sum -c "ProxmoxNUTControl 1.0.4.tar.gz.sha256"` alongside the checksum file. Stop on any mismatch. Extract to an empty root-controlled directory on the host. Run as root. Substitute the archive path, host IP, HTTPS port and administrator workstation CIDR.
+Use a clean node with active pve-guests, working Debian and PVE package sources, a fixed private IPv4 address and no other UPS shutdown manager. Inspect package changes before installation. Obtain `ProxmoxNUTControl 1.0.5.tar.gz` and `ProxmoxNUTControl 1.0.5.tar.gz.sha256`. The checksum applies only to the attached installer. Verify it using `sha256sum -c "ProxmoxNUTControl 1.0.5.tar.gz.sha256"` alongside the checksum file. Stop on any mismatch. Extract to an empty root-controlled directory on the host. Run as root. Substitute the archive path, host IP, HTTPS port and administrator workstation CIDR.
 
 ```bash
-tar -xzf "/root/ProxmoxNUTControl 1.0.4.tar.gz" --strip-components=1
+tar -xzf "/root/ProxmoxNUTControl 1.0.5.tar.gz" --strip-components=1
 ./manage.sh check
 apt-get -s install nut-server nut-client nut-snmp python3-flask gunicorn sudo openssl
 ./manage.sh install --clean-host 192.168.10.20 8443 192.168.10.50/32
@@ -108,7 +132,7 @@ The guard runs independently of the panel. Its outage timer survives service res
 
 In Diagnostics, create a backup before changing configuration. Each backup replaces `/var/lib/pnc/backup.json`. Restore validates and reapplies the configuration. It does not restore the panel password, certificate or logs. Secure an off-host copy of /var/lib/pnc, /etc/nut and /etc/pnc including secrets and private keys. Keep the prior installer.
 
-To upgrade from 1.0.3 to 1.0.4, extract the new archive in a separate directory. Check all UPS units are online on mains and resolve any remote FSD first. During a maintenance window run as root:
+To upgrade from 1.0.4 to 1.0.5, extract the new archive in a separate directory. Check all UPS units are online on mains and resolve any remote FSD first. During a maintenance window run as root:
 
 ```bash
 ./manage.sh fingerprint

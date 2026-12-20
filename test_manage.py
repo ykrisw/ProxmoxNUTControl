@@ -122,6 +122,26 @@ esac
         self.assertEqual(admin.read_text(), "preserved")
         self.assertFalse((self.root / "var/lib/pnc/installing").exists())
 
+    def test_desktop_password_pipe(self):
+        from werkzeug.security import check_password_hash
+        stub = self.root / "bin/stub"
+        stub.write_text(stub.read_text().replace(
+            'echo hash > "$ROOT/etc/pnc/admin"',
+            f'exec "{sys.executable}" "$ROOT/opt/pnc/app.py" password'
+        ))
+        source = self.root / "app.py"
+        admin = self.root / "etc/pnc/admin"
+        source.write_text(source.read_text().replace("/etc/pnc/admin", str(admin)))
+        value = " ą $(id) & '% "
+        result = subprocess.run(
+            ["/bin/bash", str(self.root / "manage.sh"), "install", "--clean-host",
+             "192.168.5.1", "8443", "192.168.5.10/32"],
+            env={"ROOT":str(self.root), "PNC_DESKTOP":"1", "PORT":""},
+            input=((value+"\n")*2).encode(), capture_output=True, timeout=12)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn(value.encode(), result.stdout + result.stderr)
+        self.assertTrue(check_password_hash(admin.read_text(), value))
+
     def test_real_admin_password(self):
         import app
 

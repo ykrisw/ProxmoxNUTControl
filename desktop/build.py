@@ -17,18 +17,22 @@ check = out/(file.name+'.sha256')
 run = subprocess.check_call
 
 # Same bytes across OS, checkout mtimes and line-ending settings.
-with file.open('wb') as raw, gzip.GzipFile(filename='', mode='wb', fileobj=raw, mtime=0) as gz:
-    with tarfile.open(mode='w', fileobj=gz, format=tarfile.GNU_FORMAT) as tar:
-        for line in subprocess.check_output(['git','ls-tree','-r','HEAD']).decode().splitlines():
-            info, name = line.split('\t')
-            if name.startswith(('desktop/', '.', 'test_desktop')):
-                continue
-            data = subprocess.check_output(['git','cat-file','blob',info.split()[2]])
-            member = tarfile.TarInfo(NAME+'/'+name)
-            member.mode = int(info[:6],8) & 0o777
-            member.size = len(data)
-            tar.addfile(member,io.BytesIO(data))
-check.write_bytes(f'{hashlib.sha256(file.read_bytes()).hexdigest()}  {file.name}\n'.encode())
+if '--input' not in sys.argv:
+    with file.open('wb') as raw, gzip.GzipFile(filename='', mode='wb', fileobj=raw, mtime=0) as gz:
+        with tarfile.open(mode='w', fileobj=gz, format=tarfile.GNU_FORMAT) as tar:
+            for line in subprocess.check_output(['git','ls-tree','-r','HEAD']).decode().splitlines():
+                info, name = line.split('\t')
+                if name.startswith(('desktop/', '.', 'test_desktop')):
+                    continue
+                data = subprocess.check_output(['git','cat-file','blob',info.split()[2]])
+                member = tarfile.TarInfo(NAME+'/'+name)
+                member.mode = int(info[:6],8) & 0o777
+                member.size = len(data)
+                tar.addfile(member,io.BytesIO(data))
+    check.write_bytes(f'{hashlib.sha256(file.read_bytes()).hexdigest()}  {file.name}\n'.encode())
+else:
+    if check.read_bytes() != f'{hashlib.sha256(file.read_bytes()).hexdigest()}  {file.name}\n'.encode():
+        raise ValueError('Invalid payload')
 if '--server' in sys.argv:
     sys.exit()
 
@@ -37,7 +41,8 @@ win = sys.platform == 'win32'
 assert platform.machine().lower() in (('arm64',) if mac else ('x86_64','amd64'))
 args = [sys.executable,'-m','PyInstaller','--clean','--noconfirm','--windowed','--name',NAME,
         '--add-data',str(file)+':.', '--add-data',str(check)+':.', '--add-data','desktop/remote.py:.',
-        '--collect-all','paramiko']
+        '--collect-all','paramiko','--recursive-copy-metadata','paramiko',
+        '--add-data','LICENSE:.']
 if win:
     args += ['--onefile']
 if mac:
@@ -50,7 +55,14 @@ if mac:
     (out/app.name).rename(app)
     run(['codesign','--verify','--deep','--strict',app])
     run(['hdiutil','create','-volname',NAME,'-srcfolder',stage,'-format','UDZO',out/(NAME+'.dmg')])
-    run([app/'Contents/MacOS'/NAME,'--smoke'],timeout=60)
+    mount = Path('mounted').resolve()
+    run(['hdiutil','attach',out/(NAME+'.dmg'),'-readonly','-nobrowse','-mountpoint',mount])
+    try:
+        binary = mount/app.name/'Contents/MacOS'/NAME
+        run(['lipo','-verify_arch','arm64',binary])
+        run([binary,'--smoke'],timeout=60)
+    finally:
+        run(['hdiutil','detach',mount])
 elif win:
     run([out/(NAME+'.exe'),'--smoke'],timeout=90)
 else:

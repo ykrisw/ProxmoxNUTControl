@@ -1,0 +1,55 @@
+name: Mint offline AppImage check
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        required: true
+        type: string
+  push:
+    branches: [release-1.0.5]
+    paths: [.github/workflows/mint.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  mint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.build || '50663341841' }}
+          name: pnc-ubuntu-22.04
+      - name: Verify Mint Cinnamon ISO
+        run: |
+          set -eu
+          iso=linuxmint-22.3-cinnamon-64bit.iso
+          key=27DEB15644C6B3CF3BD7D291300F846BA25BAE09
+          curl -fsSL --retry 2 "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x$key" | gpg --import
+          gpg --export "$key" > mint.gpg
+          for mirror in https://mirrors.kernel.org/linuxmint/stable/22.3 https://ftp.fau.de/mint/iso/stable/22.3 https://mirrors.edge.kernel.org/linuxmint/stable/22.3; do
+            if curl -fsSL "$mirror/sha256sum.txt" -o sha256sum.txt &&
+               curl -fsSL "$mirror/sha256sum.txt.gpg" -o sha256sum.txt.gpg &&
+               gpgv --keyring ./mint.gpg sha256sum.txt.gpg sha256sum.txt &&
+               curl -fsSL --max-time 400 "$mirror/$iso" -o "$iso" &&
+               grep "$iso" sha256sum.txt | sha256sum -c -; then exit 0; fi
+          done
+          exit 1
+      - name: Launch without FUSE in unchanged live filesystem
+        run: |
+          set -eu
+          sudo apt-get install -y squashfs-tools xvfb
+          mkdir iso
+          sudo mount -o loop,ro linuxmint-*.iso iso
+          sudo unsquashfs -no-progress -d mint iso/casper/filesystem.squashfs
+          cat mint/etc/linuxmint/info
+          sudo mount -t proc proc mint/proc
+          sudo install -m755 ./*.AppImage mint/tmp/test.AppImage
+          for dev in null zero random urandom; do sudo touch mint/dev/$dev; sudo mount --bind /dev/$dev mint/dev/$dev; done
+          test ! -e mint/dev/fuse
+          Xvfb :99 -ac -screen 0 1280x800x24 -nolisten tcp &
+          sleep 2
+          sudo mkdir -p mint/tmp/.X11-unix
+          sudo mount --bind /tmp/.X11-unix mint/tmp/.X11-unix
+          sudo env DISPLAY=:99 HOME=/tmp chroot --userspec=1000:1000 mint /tmp/test.AppImage --smoke

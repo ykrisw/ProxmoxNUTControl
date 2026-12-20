@@ -3,6 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [release-1.0.5]
+    paths-ignore: [.github/workflows/mint.yml, desktop/tests/**]
 permissions:
   contents: read
 jobs:

@@ -125,6 +125,25 @@ esac
         (self.root / "etc/pnc/admin").unlink()
         self.install()
 
+    def test_tls_lifecycle(self):
+        self.install()
+        units = self.root / "etc/systemd/system"
+        folder = self.root / "etc/pnc"
+        for file in ("server.crt", "server.key", "tls.backup"):
+            (folder / file).write_text("original")
+        self.invoke("update")
+        self.assertEqual((folder / "server.crt").read_text(), "original")
+        self.assertEqual((folder / "server.key").read_text(), "original")
+        self.assertIn("OnCalendar=daily", (units / "pnc-tls.timer").read_text())
+        self.assertIn("Persistent=true", (units / "pnc-tls.timer").read_text())
+        self.assertIn("lan.py daily", (units / "pnc-tls.service").read_text())
+        self.assertIn("lan.py recover", (units / "pnc-web.service").read_text())
+        self.invoke("renew-tls")
+        self.invoke("restore-tls")
+        self.invoke("uninstall", "--disable-protection", "--purge-nut")
+        self.assertFalse(folder.exists())
+        self.assertFalse(list(units.glob("pnc-tls.*")))
+
     def test_lifecycle(self):
         self.invoke("check")
         self.invoke("install", success=False)

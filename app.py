@@ -1,4 +1,5 @@
 import hmac
+import lan
 import ipaddress, threading, json, os, secrets, subprocess, sys, time
 from collections import deque
 from pathlib import Path
@@ -113,6 +114,14 @@ def api(action):
     try:
         if not live:
             response = rpc(Control(".demo"), action, data)
+            if (
+                action == "status"
+                and "tls" not in response
+                and Path(".demo/server.crt").is_file()
+            ):
+                response["tls"] = dict(
+                    expires=lan.expiry(Path(".demo")), renewal="demo"
+                )
             return response, 400 if "error" in response else 200
         result = subprocess.run(
             [
@@ -131,6 +140,7 @@ def api(action):
         )
         response = json.loads(result.stdout)
         if action == "status" and "config" in response:
+            response["tls"] = lan.diagnostics()
             response["host"] = os.getenv("PNC_IP", request.host.split(":")[0])
         return response, 400 if "error" in response else 200
     except subprocess.TimeoutExpired:

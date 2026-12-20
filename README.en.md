@@ -1,6 +1,6 @@
-# ProxmoxNUTControl 1.0.1
+# ProxmoxNUTControl 1.0.2
 
-**FINAL** · `v1.0.1` · Author Krzysztof Wojciechowski · [MIT License](LICENSE)
+**Pending approval** · `release-1.0.2` · Author Krzysztof Wojciechowski · [MIT License](LICENSE)
 
 [Polski](README.md) · [Test report](TEST-REPORT.md) · [Lab evidence](LAB-PVE9.md)
 
@@ -19,10 +19,10 @@ Use the upgrade procedure for an existing ProxmoxNUTControl deployment.
 
 ## Clean installation
 
-Use a clean node with active pve-guests, working Debian and PVE package sources, a fixed private IPv4 address and no other UPS shutdown manager. Inspect package changes before installation. Sign in and download both ProxmoxNUTControl-1.0.1.tar.gz and its .sha256 file from [release v1.0.1](https://github.com/ykrisw/ProxmoxNUTControl/releases/tag/v1.0.1). The checksum applies only to the attached installer. Verify it using `sha256sum -c ProxmoxNUTControl-1.0.1.tar.gz.sha256` alongside the checksum file. Stop on any mismatch. Extract to an empty root-controlled directory on the host. Run as root. Substitute the archive path, host IP, HTTPS port and administrator workstation CIDR.
+Use a clean node with active pve-guests, working Debian and PVE package sources, a fixed private IPv4 address and no other UPS shutdown manager. Inspect package changes before installation. Obtain the supplied ProxmoxNUTControl-1.0.2.tar.gz and its .sha256 file. The checksum applies only to the attached installer. Verify it using `sha256sum -c ProxmoxNUTControl-1.0.2.tar.gz.sha256` alongside the checksum file. Stop on any mismatch. Extract to an empty root-controlled directory on the host. Run as root. Substitute the archive path, host IP, HTTPS port and administrator workstation CIDR.
 
 ```bash
-tar -xzf /root/ProxmoxNUTControl-1.0.1.tar.gz --strip-components=1
+tar -xzf /root/ProxmoxNUTControl-1.0.2.tar.gz --strip-components=1
 ./manage.sh check
 apt-get -s install nut-server nut-client nut-snmp python3-flask gunicorn sudo openssl
 ./manage.sh install --clean-host 192.168.10.20 8443 192.168.10.50/32
@@ -45,6 +45,22 @@ Open `https://192.168.10.20:8443/` in Firefox. For the default self-signed certi
 
 Use only the command you need. Port or CIDR changes retain the certificate. The second command installs your trusted PEM chain, leaf first with IP SAN, and matching unencrypted PEM key. The same --tls arguments work during installation. Renew by repeating the trusted certificate command. For a new self-signed certificate use --renew instead of --tls. Verify the fingerprint again after changes. Never bypass warnings for a trusted certificate.
 
+### Automatic renewal and HTTPS recovery
+
+The panel uses HTTPS only. A new default installation creates a self-signed server certificate valid for ten calendar years. No private CA is created. The existing valid certificate survives upgrades and reboots. A certificate from 1.0.1 keeps its original expiry until renewed.
+
+**Diagnostics** shows expiry in UTC and the renewal state. Keep the host clock synchronized. The persistent `pnc-tls.timer` checks daily at local midnight and catches up after downtime. If maintenance holds the lock, the check may be deferred until the next cycle. With 30 days or less remaining, including after expiry, the service replaces only the managed default identity. Certificates installed with --tls are renewed by the operator.
+
+The service validates the new key pair, IP, dates and server purpose before replacement. It restarts only pnc-web and checks the HTTPS response and exact served certificate. Failure triggers restoration of previous files and a web restart. Restoring an expired certificate does not extend its validity.
+
+After rotation verify the new fingerprint on the trusted console with `./manage.sh fingerprint` before accepting another site exception. Browser policies and future versions may restrict exceptions or certificate lifetimes. Use a trusted certificate if necessary.
+
+**Emergency procedure.** Check `systemctl status pnc-tls.timer pnc-tls.service pnc-web` and `journalctl -u pnc-tls.service -n 50`. The oneshot may be inactive after success. The timer should be active. As root, `./manage.sh renew-tls` explicitly replaces even a custom identity with a new self-signed pair for the current IP. To keep a custom issuer, use the lan command with --tls. Verify the fingerprint afterwards.
+
+**Backup and restore.** After configuring a UPS, use Create local backup in Diagnostics. In addition to the UPS configuration this creates `/etc/pnc/tls.backup` with the certificate, key and renewal metadata, mode 0600 for root only. The live key is root:pnc 0640. Encrypt off-host copies and refresh them after rotation. Backups made by 1.0.1 lack this file.
+
+Restoring UPS settings in the panel leaves HTTPS intact. To recover HTTPS separately, put the saved tls.backup back under /etc/pnc as root with mode 0600 if needed. Run `./manage.sh restore-tls` with a valid lan.env and an unexpired pair matching the current IP. The command preserves the current port and allowlist, restores the certificate type and enables the timer. If the installation was lost, reinstall the units before restoring the pair. Removal also deletes the renewal timer, service, live pair and local TLS backup.
+
 Sessions persist in the same normal browser profile at the same origin. Log out on shared systems. Clearing site data or ending private browsing removes access from that profile. `./manage.sh password` changes the administrator password and invalidates all previous sessions. Six failed attempts within a minute trigger login throttling.
 
 ## Configure and verify
@@ -66,13 +82,13 @@ The guard runs independently of the panel. Its outage timer survives service res
 
 In Diagnostics, create a backup before changing configuration. Each backup replaces `/var/lib/pnc/backup.json`. Restore validates and reapplies the configuration. It does not restore the panel password, certificate or logs. Secure an off-host copy of /var/lib/pnc, /etc/nut and /etc/pnc including secrets and private keys. Keep the prior installer.
 
-To upgrade from RC 1 to 1.0.1, extract the new archive in a separate directory. Check all UPS units are online on mains and resolve any remote FSD first. During a maintenance window run as root:
+To upgrade from 1.0.1 to 1.0.2, extract the new archive in a separate directory. Check all UPS units are online on mains and resolve any remote FSD first. During a maintenance window run as root:
 
 ```bash
 ./manage.sh fingerprint
 ./manage.sh update
 ./manage.sh fingerprint
-systemctl is-active pnc-web pnc-guard nut-server
+systemctl is-active pnc-web pnc-guard nut-server pnc-tls.timer
 upsc -l 127.0.0.1
 journalctl -u pnc-web -u pnc-guard -u pnc-link -u nut-server -n 100
 ```

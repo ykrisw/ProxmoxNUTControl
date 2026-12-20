@@ -1,9 +1,9 @@
-# ProxmoxNUTControl 1.0.1
+# ProxmoxNUTControl 1.0.2
 Jedna instalacja obsługuje wiele źródeł i jeden niezależny węzeł PVE.
 Panel Gunicorn (konto pnc, HTTPS na prywatnym IPv4 i porcie z /etc/pnc/lan.env) przekazuje żądania JSON na stdin
 jednego programu sudo. Program waliduje dane ponownie, blokuje równoległe
 zapisy i zarządza wyłącznie własną konfiguracją oraz ustalonymi jednostkami.
-NUT udostępnia protokół TCP, a pnc-guard odczytuje upsc niezależnie od HTTP.
+NUT udostępnia protokół TCP, a pnc-guard odczytuje upsc niezależnie od panelu HTTPS.
 Decyzja o wyłączeniu uruchamia standardowe zatrzymanie systemd z pve-guests.
 Symulator używa lokalnych plików i nie ma ścieżki wykonania poleceń hosta.
 
@@ -35,3 +35,9 @@ Wpisy USB i zdalnego NUT zachowują format Preview 3. Pole tty identyfikuje ster
 W snmp-ups pole community oznacza v2c, a secName z authProtocol, authPassword i privPassword oznacza v3 authPriv z AES. Aplikacja odrzuca mieszanie wariantów. Nie zwraca sekretów w konfiguracji panelu. Sterownik apcupsd-ups pobiera dane przez NIS na wskazanym porcie. Wszystkie źródła korzystają z istniejącego nadzoru grup i przypisań.
 
 Opisy kodów powstają w przeglądarce według [dokumentacji NUT](https://github.com/networkupstools/nut/blob/master/docs/new-drivers.txt) i [nazw zmiennych](https://github.com/networkupstools/nut/blob/master/docs/nut-names.txt). Historia uwzględnia zmiany zestawu flag także przy niezmienionym źródle zasilania. Decyzje ochrony nadal bazują na odczytach NUT.
+
+## HTTPS
+
+Timer pnc-tls.timer uruchamia lan.py daily jako zadanie jednorazowe z blokadą /run/pnc-manage.lock wspólną z instalatorem i kopią TLS. Dla par generowanych lokalnie lan.env zawiera znacznik pochodzenia i skrót certyfikatu. W starszych instalacjach bez skrótu sprawdzane są znacznik, nazwa wystawcy i podmiotu oraz liczba certyfikatów. Certyfikaty własne pozostają pod kontrolą administratora.
+
+Przed zmianą plików zapisywany jest prywatny dziennik transakcji /etc/pnc/tls.pending. Wymiana każdego pliku używa os.replace oraz fsync. Po restarcie panelu test HTTPS wymaga właściwego IP, dokładnej zgodności certyfikatu i odpowiedzi aplikacji. Do czasu zatwierdzenia poprzednie pliki pozostają dostępne do cofnięcia operacji. ExecStartPre panelu odzyskuje przerwaną transakcję, jeśli blokady nie trzyma bieżąca operacja. Dane pary nie są przesyłane do przeglądarki w odpowiedzi API.

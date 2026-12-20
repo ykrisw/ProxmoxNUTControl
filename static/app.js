@@ -395,6 +395,21 @@ function protection(){
 function diagnostics(s){
   const states={active:'aktywna|active',inactive:'nieaktywna|inactive',failed:'awaria|failed',activating:'uruchamianie|starting',deactivating:'zatrzymywanie|stopping',reloading:'przeładowywanie|reloading'}
   const lines=Object.entries(s.services).map(([name,state])=>name+': '+t(states[state]||'stan nieznany|unknown state'))
+  if(s.tls){
+    const renewal={
+      demo:'Symulator · kontrola przy uruchomieniu|Simulator · checked at startup',
+      active:'Aktywne · codzienna kontrola, odnowienie 30 dni przed wygaśnięciem|Active · daily check, renewal 30 days before expiry',
+      due:'Termin odnowienia · przy najbliższej kontroli|Renewal due at the next check',
+      failed:'Błąd odnowienia · sprawdź pnc-tls.service|Renewal failed · check pnc-tls.service',
+      inactive:'Wyłączone · sprawdź pnc-tls.timer|Inactive · check pnc-tls.timer',
+      manual:'Certyfikat własny lub niezarządzany · odnawianie ręczne|Custom or unmanaged certificate · manual renewal',
+      unknown:'Stan niedostępny|Status unavailable'
+    }
+    const expiry=s.tls.expires?new Date(s.tls.expires*1000):null
+    const date=expiry?expiry.toISOString().slice(0,19).replace('T',' ')+' UTC':t(renewal.unknown)
+    lines.unshift(t('Certyfikat HTTPS · ważny do |HTTPS certificate · expires ')+date+(expiry&&expiry<Date.now()?t(' (wygasł)| (expired)'):''),
+      t('Automatyczne odnawianie · |Automatic renewal · ')+t(renewal[s.tls.renewal]||renewal.unknown))
+  }
   lines.push(t('Identyfikatory NUT: |NUT identifiers: ')+(s.aliases||[s.config.name]).join(', '))
   if(s.guard){
     const sources={battery:'bateria|battery',mains:'sieć|mains',unknown:'nieznane|unknown'}

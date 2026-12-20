@@ -1015,6 +1015,16 @@ class Control:
                     data.setdefault("usb", c["usb"])
                 self.apply(validate(data))
             elif action == "backup" and self.config.exists():
+                if not self.demo:
+                    run(
+                        "/usr/bin/flock",
+                        "-n",
+                        "/run/pnc-manage.lock",
+                        "/usr/bin/python3",
+                        "-I",
+                        "/opt/pnc/lan.py",
+                        "backup",
+                    )
                 write(self.backup, json.dumps(c))
             elif action == "restore":
                 self.apply(saved_config(json.loads(self.backup.read_text())))

@@ -1,3 +1,44 @@
+# ProxmoxNUTControl 1.0.2 · raport przed zatwierdzeniem
+
+Krzysztof Wojciechowski · [MIT](LICENSE) · gałąź `release-1.0.2`. Bazą jest `v1.0.1` (`48719027a3a854e57edfeb329b4db2ee4557e05e`). Prace wykonano w odizolowanym środowisku Linux. Nie korzystano z produkcyjnego Proxmoxa.
+
+## Wyniki regresji
+
+| Próba | Wynik | Szczegóły |
+|---|---|---|
+| Python unittest | 120/120 OK | 108 dotychczasowych i 12 dodatkowych przypadków. Czas 18,174 s z rozpakowanego archiwum kodu |
+| TLS i instalator | OK | 15 testów test_tls.py oraz cykl życia nowych jednostek i plików w test_manage.py. PVE, APT i sterowanie usługami zastąpiono atrapami |
+| Firefox 153.5.1 | 5/5 scenariuszy regresji OK | HTTPS, kreator, trwałe logowanie, przeładowanie Gunicorn, wylogowanie, PL/EN, motywy, zegar, 390 i 1280 px, 22 wiersze, przypisania UPS, formularze RS-232, SNMPv3 i NIS |
+| Firefox 153.5.1 i Chromium 156.0.8078.79 | 2/2 OK | Nowy certyfikat samopodpisany na prywatnym IP, ostrzeżenie przeglądarki, wyjątek dla witryny, logowanie i Diagnostyka PL/EN. Bez importowania CA i bez globalnego pomijania błędów TLS |
+| Symulator | OK | Gunicorn z certyfikatem dla 127.0.0.1 przyjął HTTPS i odrzucił HTTP. W tymczasowej kopii użyto wolnego portu 18099, bo 8099 był zajęty |
+| NUT 2.8.1 · integration_multi.py | PASS | 6 sterowników, 8 klientów, aliasy QNAP i DSM, odizolowane FSD w dwóch grupach i utrata zdalnego serwera |
+| NUT 2.8.1 · test-nut.sh | PASS | 21 równoczesnych klientów, konta secondary, krótkie odpytywanie, QNAP VAR-NOT-SUPPORTED, odmowa INSTCMD, utrata i odzyskanie komunikacji |
+| Ochrona i obsługa urządzeń | OK w symulacji | OB, OL, LB, progi, liczniki, utrata odczytów, restart, odwołanie decyzji, FSD, blokady i rollback. Bez wyłączania hosta |
+| Kontrole statyczne | OK | Node, test_status.js, ShellCheck, git diff --check. systemd-analyze calendar daily oraz verify w trybie użytkownika dla panelu, usługi i timera z lokalną ścieżką do Gunicorn |
+
+## Próby odnowienia i odzyskiwania
+
+- OpenSSL wygenerował parę EC P-256 z SAN dla IP i CA:FALSE. Zweryfikowano 10 lat kalendarzowych, w tym regułę dla 29 lutego. Certyfikat w próbie przeglądarek miał okres od 20 grudnia 2026 do 20 grudnia 2036 według zegara środowiska testowego.
+- Symulacja czasu przy 30 dniach i jednej sekundzie do wygaśnięcia pozostawiła pliki bez zmian. Dokładnie przy 30 dniach nastąpiła wymiana. Kolejne sprawdzenie nie wywołało ponownej wymiany. Próba obejmowała stary format lan.env bez skrótu certyfikatu.
+- Przetestowano symulowane wygaśnięcie i certyfikat o zerowym okresie ważności wystawiony przez OpenSSL. Nową parę sprawdzono przez rzeczywiste połączenie z lokalnym serwerem TLS. W przechwyconych poleceniach restart dotyczył wyłącznie pnc-web.service.
+- Niedopasowany klucz uniemożliwił podmianę. Symulowane błędy zapisu, restartu i kontroli HTTPS wywołały powrót do wcześniejszych plików. Po przerwaniu operacji pomiędzy zapisami sprawdzono odzyskanie z tls.pending i powtórne wywołanie bez zmian.
+- Własna para i certyfikat o zmienionym skrócie nie podlegały automatycznej rotacji. Przywrócenie z tls.backup odtworzyło brakujący klucz i tryb własny bez cofnięcia portu i listy dostępu. Sprawdzono uprawnienia 0600 kopii i 0640 klucza roboczego. W testach bez roota zastąpiono grupę pnc grupą testową.
+- Sprawdzono stany diagnostyczne przy aktywnym i nieaktywnym timerze, zbliżającym się terminie, błędzie zadania oraz certyfikacie niezarządzanym. Kontrola bezpieczeństwa objęła ograniczenie danych API do daty i stanu odnowienia oraz prywatne pliki i brak przesyłania treści klucza w argumentach poleceń.
+
+## Ograniczenia i minimalna weryfikacja
+
+Testy przeglądarek wykonano zewnętrznymi skryptami headless na danych demonstracyjnych i Gunicorn. Harmonogram systemd w Diagnostyce był symulowany. Środowisko wymagało ograniczenia izolacji procesów testowych przeglądarek. Wyniki nie gwarantują zachowania innych wersji ani profili z zarządzanymi zasadami. Procesy NUT działały z symulowanymi źródłami opisanymi w poprzednim raporcie.
+
+Środowisko nie uruchamia systemd jako menedżera hosta. Weryfikacja systemowa jednostek była niedostępna z powodu ograniczeń /run/systemd. Analiza w trybie użytkownika nie dowodzi działania timera na PVE. Nie wykonywano rzeczywistej instalacji 1.0.2 na PVE. Wcześniejsze wyniki sprzętowe w [historii laboratoryjnej](LAB-PVE9.md) odnoszą się do wskazanych tam wersji.
+
+Przy pierwszym planowym wdrożeniu sprawdź tylko aktywność pnc-tls.timer i kolejny termin przez `systemctl list-timers pnc-tls.timer`, porównaj odcisk z zaufaną konsolą i potwierdź datę oraz stan odnowienia w Diagnostyce. Nie ma potrzeby wymuszania wygaśnięcia ani ponownego przeprowadzania prób zaniku zasilania dla tej zmiany.
+
+## English summary
+
+All 120 Python tests, both NUT integrations, five Firefox regression scenarios and separate self-signed certificate tests in Firefox and Chromium passed. The renewal boundary, expired leaf, failed writes, failed restart, failed HTTPS probe, interrupted replacement, backup restore and custom certificate exclusion were covered. Host service management was simulated. At the first planned deployment verify the timer's next run, compare the console fingerprint and check Diagnostics. No production host was accessed.
+
+---
+
 # ProxmoxNUTControl 1.0.1 · FINAL
 
 **v1.0.1** · Krzysztof Wojciechowski · [MIT](LICENSE)

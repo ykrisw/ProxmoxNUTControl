@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily ProxmoxNUTControl HTTPS certificate check
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

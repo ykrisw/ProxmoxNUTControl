@@ -11,6 +11,7 @@ Group=pnc
 WorkingDirectory=/opt/pnc
 Environment=PNC_HOST=yes
 EnvironmentFile=/etc/pnc/lan.env
+ExecStartPre=+/usr/bin/flock -n -E 0 /run/pnc-manage.lock /usr/bin/python3 -I /opt/pnc/lan.py recover
 ExecStart=/usr/bin/gunicorn --workers 1 --timeout 660 --forwarded-allow-ips= --threads 4 --bind ${PNC_IP}:${PNC_PORT} --certfile /etc/pnc/server.crt --keyfile /etc/pnc/server.key app:app
 Restart=on-failure
 PrivateTmp=true

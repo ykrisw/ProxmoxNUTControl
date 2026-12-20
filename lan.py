@@ -1,5 +1,6 @@
 """Generate a dedicated HTTPS identity and a validated Gunicorn environment."""
 
+import base64, datetime, grp, hashlib, time
 import ipaddress
 import json
 import os
@@ -63,7 +64,7 @@ def identity(directory, address):
             "ec_paramgen_curve:P-256",
             "-nodes",
             "-days",
-            "365",
+            str(ten_year_days(datetime.datetime.now(datetime.timezone.utc).date())),
             "-keyout",
             "server.key",
             "-out",
@@ -149,7 +150,7 @@ def configure(address, port, clients, *args):
     address, port, clients = check(address, port, clients)
     pair = options(address, args)
     previous = settings() if (ROOT / "lan.env").exists() else {}
-    custom = previous.get("PNC_TLS") == "custom"
+    custom = bool(previous) and not managed(previous)
     with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
         d = Path(tmp)
         files = ["lan.env"]
@@ -166,8 +167,13 @@ def configure(address, port, clients, *args):
         else:
             verify_pair(ROOT / "server.crt", ROOT / "server.key", address)
         (d / "lan.env").write_text(
-            f"PNC_IP={address}\nPNC_PORT={port}\nPNC_CLIENTS={clients}\n"
-            f"PNC_TLS={'custom' if custom else 'generated'}\n"
+            environment(
+                address,
+                port,
+                clients,
+                "custom" if custom else "generated",
+                d if (d / "server.crt").exists() else ROOT,
+            )
         )
         for name in files:
             subprocess.run(
@@ -199,9 +205,276 @@ def probe():
         conn.close()
 
 
+FILES = ("server.crt", "server.key", "lan.env")
+WINDOW = 30 * 86400
+
+
+def ten_year_days(today):
+    try:
+        end = today.replace(year=today.year + 10)
+    except ValueError:  # February 29
+        end = today.replace(year=today.year + 10, day=28)
+    return (end - today).days
+
+
+def expiry(folder=None):
+    raw = subprocess.check_output(
+        [
+            "openssl",
+            "x509",
+            "-in",
+            (folder or ROOT) / "server.crt",
+            "-noout",
+            "-enddate",
+        ],
+        text=True,
+        stderr=subprocess.DEVNULL,
+        timeout=5,
+    )
+    return ssl.cert_time_to_seconds(raw.strip().split("=", 1)[1])
+
+
+def managed(cfg):
+    if cfg.get("PNC_TLS") != "generated":
+        return False
+    # Older installations record the origin but have no certificate digest.
+    digest = cfg.get("PNC_CERT_SHA256")
+    if digest is not None:
+        return digest == cert_digest(ROOT)
+    # A legacy generated leaf has only the configured IP as subject and issuer.
+    cert = ROOT / "server.crt"
+    names = subprocess.check_output(
+        [
+            "openssl",
+            "x509",
+            "-in",
+            cert,
+            "-noout",
+            "-subject",
+            "-issuer",
+            "-nameopt",
+            "RFC2253",
+        ],
+        text=True,
+        stderr=subprocess.DEVNULL,
+        timeout=5,
+    ).splitlines()
+    return cert.read_bytes().count(b"BEGIN CERTIFICATE") == 1 and names == [
+        f"{key}=CN={cfg['PNC_IP']}" for key in ("subject", "issuer")
+    ]
+
+
+def cert_digest(folder):
+    return hashlib.sha256((folder / "server.crt").read_bytes()).hexdigest()
+
+
+def diagnostics():
+    result = {"expires": None, "renewal": "unknown"}
+    try:
+        result["expires"] = expiry()
+        if not managed(settings()):
+            result["renewal"] = "manual"
+        else:
+            status = subprocess.check_output(
+                ["systemctl", "show", "pnc-tls.timer", "-p", "ActiveState", "--value"],
+                text=True,
+                timeout=3,
+                stderr=subprocess.DEVNULL,
+            ).strip()
+            last = subprocess.check_output(
+                ["systemctl", "show", "pnc-tls.service", "-p", "Result", "--value"],
+                text=True,
+                timeout=3,
+                stderr=subprocess.DEVNULL,
+            ).strip()
+            if status != "active":
+                result["renewal"] = "inactive"
+            elif last != "success":
+                result["renewal"] = "failed"
+            else:
+                result["renewal"] = (
+                    "due" if result["expires"] - time.time() <= WINDOW else "active"
+                )
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        pass
+    return result
+
+
+def sync_dir():
+    fd = os.open(ROOT, os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def replace_file(path, data, shared=False):
+    # Stage on the same filesystem. Backups and transaction records stay root-only.
+    fd, name = tempfile.mkstemp(dir=ROOT, prefix=".tls-")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+            f.flush()
+            if shared:
+                os.fchown(fd, -1, grp.getgrnam("pnc").gr_gid)
+                os.fchmod(fd, 0o640)
+            os.fsync(fd)
+        os.replace(name, path)
+        sync_dir()
+    finally:
+        Path(name).unlink(missing_ok=True)
+
+
+def snapshot(name):
+    record = {
+        k: (
+            base64.b64encode((ROOT / k).read_bytes()).decode("ascii")
+            if (ROOT / k).exists()
+            else None
+        )
+        for k in FILES
+    }
+    replace_file(ROOT / name, json.dumps(record).encode())
+
+
+def unpack(name):
+    record = json.loads((ROOT / name).read_bytes())
+    return {
+        k: base64.b64decode(record[k], validate=True) if record[k] is not None else None
+        for k in FILES
+    }
+
+
+def recover():
+    pending = ROOT / "tls.pending"
+    if pending.exists():
+        for name, data in unpack("tls.pending").items():
+            if data is None:
+                (ROOT / name).unlink(missing_ok=True)
+            else:
+                replace_file(ROOT / name, data, True)
+        pending.unlink()
+        sync_dir()
+        return True
+    return False
+
+
+def backup():
+    if (ROOT / "tls.pending").exists():
+        raise RuntimeError("HTTPS recovery pending")
+    verify_pair(ROOT / "server.crt", ROOT / "server.key", settings()["PNC_IP"])
+    snapshot("tls.backup")
+
+
+def restart_web():
+    subprocess.run(["systemctl", "restart", "pnc-web.service"], check=True, timeout=45)
+
+
+def wait_web():
+    for attempt in range(15):
+        try:
+            probe()
+            return
+        except (OSError, RuntimeError, http.client.HTTPException):
+            if attempt == 14:
+                raise
+            time.sleep(1)
+
+
+def rotate(restore=False, force=False):
+    if recover():
+        restart_web()
+    cfg = settings()
+    address, port, clients = validate(
+        cfg["PNC_IP"], cfg["PNC_PORT"], cfg["PNC_CLIENTS"]
+    )
+    if not restore and not force:
+        if not managed(cfg) or expiry() - time.time() > WINDOW:
+            return
+    with tempfile.TemporaryDirectory() as tmp:
+        stage = Path(tmp)
+        kind = "generated"
+        if restore:
+            old = unpack("tls.backup")
+            saved = dict(
+                line.split("=", 1) for line in old["lan.env"].decode().splitlines()
+            )
+            # Never change the current network or expand the access list.
+            for k in FILES[:2]:
+                (stage / k).write_bytes(old[k])
+            if saved.get("PNC_TLS") != "generated" or saved.get(
+                "PNC_CERT_SHA256", cert_digest(stage)
+            ) != cert_digest(stage):
+                kind = "custom"
+        else:
+            identity(stage, address)
+        verify_pair(stage / "server.crt", stage / "server.key", address)
+        (stage / "lan.env").write_text(environment(address, port, clients, kind, stage))
+        snapshot("tls.pending")
+        try:
+            for k in FILES:
+                replace_file(ROOT / k, (stage / k).read_bytes(), True)
+            restart_web()
+            wait_web()
+            (ROOT / "tls.pending").unlink()
+        except Exception:
+            recover()
+            restart_web()
+            raise
+        sync_dir()
+
+
+def environment(address, port, clients, kind, folder):
+    return (
+        f"PNC_IP={address}\nPNC_PORT={port}\nPNC_CLIENTS={clients}\nPNC_TLS={kind}\n"
+        f"PNC_CERT_SHA256={cert_digest(folder)}\n"
+    )
+
+
+def demo():
+    global ROOT
+    ROOT = Path(".demo")
+    if not (ROOT / "server.crt").exists() or expiry() - time.time() <= WINDOW:
+        identity(ROOT, "127.0.0.1")
+    verify_pair(ROOT / "server.crt", ROOT / "server.key", "127.0.0.1")
+    subprocess.run(
+        [
+            "openssl",
+            "x509",
+            "-in",
+            ROOT / "server.crt",
+            "-noout",
+            "-fingerprint",
+            "-sha256",
+        ],
+        check=True,
+    )
+
+
 if __name__ == "__main__":
     os.umask(0o077)
-    if sys.argv[1] == "resume":
+    if sys.argv[1] in (
+        "daily",
+        "renew-tls",
+        "restore-tls",
+        "backup",
+        "recover",
+        "demo",
+    ):
+        try:
+            {
+                "daily": rotate,
+                "renew-tls": lambda: rotate(force=True),
+                "restore-tls": lambda: rotate(restore=True),
+                "backup": backup,
+                "recover": recover,
+                "demo": demo,
+            }[sys.argv[1]]()
+        except Exception:
+            sys.exit(
+                "HTTPS operation failed. Check certificate, permissions and pnc-web."
+            )
+    elif sys.argv[1] == "resume":
         cfg = settings()
         if validate(*sys.argv[2:5]) != (
             cfg["PNC_IP"],

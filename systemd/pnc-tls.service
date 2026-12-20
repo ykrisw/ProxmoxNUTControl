@@ -1,0 +1,17 @@
+[Unit]
+Description=Check ProxmoxNUTControl HTTPS identity
+After=network-online.target
+ConditionPathExists=/etc/pnc/lan.env
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/flock -n -E 75 /run/pnc-manage.lock /usr/bin/python3 -I /opt/pnc/lan.py daily
+SuccessExitStatus=75
+TimeoutStartSec=4min
+ProtectSystem=full
+ReadWritePaths=/etc/pnc
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=yes
+LimitCORE=0
+UMask=0077

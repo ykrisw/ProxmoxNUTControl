@@ -9,7 +9,7 @@ state=/var/lib/pnc
 admin=/etc/pnc/admin
 units=/etc/systemd/system
 rule=/etc/sudoers.d/pnc
-services=(pnc-web.service pnc-guard.service pnc-recover.service pnc-repair.service pnc-link.service)
+services=(pnc-tls.timer pnc-tls.service pnc-web.service pnc-guard.service pnc-recover.service pnc-repair.service pnc-link.service)
 network=nut-server.service.d/pnc-network.conf
 driver=nut-driver@.service.d/pnc-driver.conf
 assets=("${services[@]}" "$network" "$driver")
@@ -20,10 +20,10 @@ platform(){
   [[ ! -e /etc/killpower && ! -L /etc/killpower ]] || fail "Unsafe NUT powerdown flag"
   [[ ! -e /etc/pve/corosync.conf ]] || fail 'Standalone nodes only'
   systemctl is-active --quiet pve-guests || fail 'pve-guests is inactive'
-  for path in app.py control.py lan.py bridge.py templates/index.html static/{app.js,style.css} systemd/pnc-{network,driver}.conf systemd/pnc-{guard,web,recover,repair,link}.service; do
+  for path in app.py control.py lan.py bridge.py templates/index.html static/{app.js,style.css} systemd/pnc-{network,driver}.conf systemd/pnc-{guard,web,recover,repair,link,tls}.service systemd/pnc-tls.timer; do
     [[ -s $path ]] || fail "Missing $path"
   done
-  /usr/bin/python3 -I -c 'import ast,pathlib; [ast.parse(pathlib.Path(f).read_text()) for f in ("app.py","control.py","bridge.py")]'
+  /usr/bin/python3 -I -c 'import ast,pathlib; [ast.parse(pathlib.Path(f).read_text()) for f in ("app.py","control.py","bridge.py","lan.py")]'
 }
 resume_check(){
   local path line account ports
@@ -60,7 +60,7 @@ conflict(){
   for package in nut nut-server nut-client nut-snmp; do
     if [[ $(dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null || true) == installed ]]; then return 0; fi
   done
-  for unit in nut-monitor nut-server nut-driver-enumerator pnc-web pnc-guard pnc-recover pnc-repair pnc-link; do
+  for unit in nut-monitor nut-server nut-driver-enumerator pnc-web pnc-guard pnc-recover pnc-repair pnc-link pnc-tls; do
     [[ $(systemctl show "$unit.service" -p LoadState --value) == not-found ]] || return 0
   done
   for unit in "$units"/nut-driver@*.service.d "$units"/nut-driver.target.wants/nut-driver@*.service "$units"/nut-monitor.service; do
@@ -79,7 +79,7 @@ deploy(){
   install -m644 app.py control.py lan.py bridge.py "$base/"
   install -m644 templates/index.html "$base/templates/"
   install -m644 static/{app.js,style.css} "$base/static/"
-  install -m644 systemd/pnc-{web,guard,recover,repair,link}.service "$units/"
+  install -m644 systemd/pnc-{web,guard,recover,repair,link,tls}.service systemd/pnc-tls.timer "$units/"
   install -D -m644 systemd/pnc-network.conf "$units/$network"
   install -D -m644 systemd/pnc-driver.conf "$units/$driver"
   local policy='pnc ALL=(root) NOPASSWD: /usr/bin/python3 -I /opt/pnc/control.py rpc'
@@ -113,6 +113,7 @@ rollback(){
     if [[ -f $snapshot/$unit ]]; then
       cp -a "$snapshot/$unit" "$units/$unit"
     else
+      if [[ $unit == *.timer ]]; then systemctl disable --now "$unit" || true; fi
       if [[ $unit == *.service ]]; then systemctl disable "$unit" || true; fi
       rm -f "$units/$unit"
     fi
@@ -173,7 +174,7 @@ case ${1:-} in
     resume_check
   else
     if conflict; then fail 'NUT, service or port conflict. No migration or overwrite.'; fi
-    for path in "$units/$network" "$units/$driver" "$base" "$state" /var/lib/pnc-sessions /etc/pnc "$rule" "$units"/pnc-{web,guard,recover,repair,link}.service; do
+    for path in "$units/$network" "$units/$driver" "$base" "$state" /var/lib/pnc-sessions /etc/pnc "$rule" "$units"/pnc-{web,guard,recover,repair,link,tls}.service "$units/pnc-tls.timer"; do
       [[ ! -e $path && ! -L $path ]] || fail "Conflict: $path"
     done
     if getent passwd pnc >/dev/null || getent group pnc >/dev/null; then fail 'Account conflict'; fi
@@ -217,12 +218,22 @@ case ${1:-} in
   fi
   systemctl enable --now pnc-guard pnc-web
   ready
+  systemctl enable --now pnc-tls.timer
   /usr/bin/python3 -I "$base/lan.py" fingerprint
   rm -f "$state/installing" "$state/creating-user"
   ;;
- update|password|uninstall|lan|fingerprint)
+ update|password|uninstall|lan|fingerprint|restore-tls|renew-tls)
   [[ -f $state/owned && ! -L $base && -d $base ]] || fail 'Installation not owned by PNC'
+  if [[ -f /etc/pnc/tls.pending ]]; then
+    /usr/bin/python3 -I "$base/lan.py" recover
+    systemctl restart pnc-web
+  fi
   case $1 in
+    restore-tls|renew-tls)
+      [[ $# == 1 ]] || fail 'Unexpected TLS arguments'
+      /usr/bin/python3 -I "$base/lan.py" "$1"
+      systemctl enable --now pnc-tls.timer
+      /usr/bin/python3 -I "$base/lan.py" fingerprint ;;
     fingerprint) /usr/bin/python3 -I "$base/lan.py" fingerprint ;;
     lan)
       [[ $# -ge 4 ]] || fail 'Usage: lan HOST_IP HTTPS_PORT ADMIN_CIDR'
@@ -238,7 +249,7 @@ case ${1:-} in
         systemctl restart pnc-web
         fail 'HTTPS change failed. Previous identity restored.'
       fi ;;
-    password) password; systemctl enable --now pnc-guard pnc-web; systemctl restart pnc-web; ready; rm -f "$state/installing" "$state/creating-user" ;;
+    password) password; systemctl enable --now pnc-guard pnc-web; systemctl restart pnc-web; ready; systemctl enable --now pnc-tls.timer; rm -f "$state/installing" "$state/creating-user" ;;
     update)
       platform
       if [[ ! -e /etc/pnc/lan.env ]]; then
@@ -261,6 +272,7 @@ case ${1:-} in
       if [[ -f $state/routes ]]; then systemctl restart pnc-link; fi
       systemctl restart pnc-guard pnc-web
       ready
+      systemctl enable --now pnc-tls.timer
       trap - ERR
       rm -rf "$snapshot"
       /usr/bin/python3 -I "$base/lan.py" fingerprint
@@ -279,14 +291,19 @@ case ${1:-} in
           systemctl restart nut-server
         fi
       fi
+      if [[ -f $units/pnc-tls.timer ]]; then
+        systemctl disable --now pnc-tls.timer
+        systemctl stop pnc-tls.service
+        systemctl clean --what=state pnc-tls.timer
+      fi
       systemctl disable --now pnc-web pnc-guard
       systemctl clean --what=state pnc-web
       systemctl stop pnc-repair.service pnc-recover.service
       if [[ ${3:-} == --purge-nut ]]; then purge_nut; fi
       if [[ -f $units/pnc-recover.service ]]; then systemctl disable pnc-recover; fi
-      rm -f "$units/$network" "$units/$driver" "$rule" "$units"/pnc-{web,guard,recover,repair,link}.service "$admin" "$state/owned"
+      rm -f "$units/$network" "$units/$driver" "$rule" "$units"/pnc-{web,guard,recover,repair,link,tls}.service "$units/pnc-tls.timer" "$admin" "$state/owned"
       rmdir "$units/nut-driver@.service.d" "$units/nut-server.service.d" 2>/dev/null || true
-      rm -f /etc/pnc/{server.crt,server.key,lan.env,ca.crt}
+      rm -f /etc/pnc/{server.crt,server.key,lan.env,ca.crt,tls.pending,tls.backup}
       rmdir /etc/pnc
       rm -rf "$base"
       userdel pnc
@@ -301,5 +318,5 @@ case ${1:-} in
       fi
       ;;
   esac ;;
- *) fail 'Usage: manage.sh check|install --clean-host IP PORT ADMIN_CIDR [--tls CERT KEY]|update|lan IP PORT ADMIN_CIDR [--tls CERT KEY|--renew]|fingerprint|password|uninstall --disable-protection [--purge-nut]' ;;
+ *) fail 'Usage: manage.sh check|install --clean-host IP PORT ADMIN_CIDR [--tls CERT KEY]|update|lan IP PORT ADMIN_CIDR [--tls CERT KEY|--renew]|fingerprint|renew-tls|restore-tls|password|uninstall --disable-protection [--purge-nut]' ;;
 esac

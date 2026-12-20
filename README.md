@@ -1,6 +1,6 @@
-# ProxmoxNUTControl 1.0.1
+# ProxmoxNUTControl 1.0.2
 
-**FINAL** · `v1.0.1` · Autor Krzysztof Wojciechowski · [Licencja MIT](LICENSE)
+**Do zatwierdzenia** · `release-1.0.2` · Autor Krzysztof Wojciechowski · [Licencja MIT](LICENSE)
 
 **Polski** · [English installation and operations guide](README.en.md)
 
@@ -19,9 +19,9 @@ python3 -m venv .venv
 ./demo.sh
 ```
 
-Otwórz na tej samej maszynie `http://127.0.0.1:8099` lub użyj tunelu SSH.
+Otwórz na tej samej maszynie `https://127.0.0.1:8099` lub użyj tunelu SSH.
 Hasło administratora ma 12–256 znaków. Brak domyślnego hasła. Zmiana hasła unieważnia wszystkie sesje. Pliki
-symulacji trafiają do .demo. Uruchom tylko jedną kopię. Używaj adresu 127.0.0.1 lub localhost. Panel sprawdza Host i Origin. Ctrl+C kończy demo.
+symulacji trafiają do .demo. Uruchom tylko jedną kopię. Używaj IP 127.0.0.1 i porównaj odcisk z terminalem. W symulatorze certyfikat jest sprawdzany przy starcie. Panel sprawdza Host i Origin. Ctrl+C kończy demo.
 
 W kreatorze wykryj symulowany sterownik, zostaw lokalny adres,
 ustaw 10 sekund i tryb czasowy. Po zapisaniu zasymuluj zanik i powrót
@@ -30,7 +30,7 @@ pojawić się pojedynczy wpis SIM POWER OFF. Symulator nie otwiera portu NUT.
 
 ## Wdrożenie produkcyjne na samodzielnym Proxmox VE 9
 
-**Zakres.** Wersja 1.0.1 jest przeznaczona dla samodzielnych węzłów. Klaster i migracja z obcej instalacji NUT nie są obsługiwane. W istniejącej instalacji ProxmoxNUTControl użyj procedury aktualizacji.
+**Zakres.** Wersja 1.0.2 jest przeznaczona dla samodzielnych węzłów. Klaster i migracja z obcej instalacji NUT nie są obsługiwane. W istniejącej instalacji ProxmoxNUTControl użyj procedury aktualizacji.
 
 1. **Przed wdrożeniem** sprawdź w laboratorium konkretny UPS, sterownik, firmware i klientów. Przetestuj OB, powrót OL, utratę komunikacji, restart i zamknięcie gości. Zmierz czas zamykania VM i LXC pod obciążeniem. Dobierz próg z zapasem na klientów i zużycie baterii. Próby zaniku i FSD wykonuj poza produkcją.
 2. **W oknie serwisowym** zapewnij konsolę niezależną od panelu, sprawdzone kopie poza hostem i zastępczą ochronę. Upewnij się, że przełączniki i zdalne źródła pozostaną zasilane. Ogranicz porty zaporą przed uruchomieniem usług.
@@ -44,9 +44,9 @@ pojawić się pojedynczy wpis SIM POWER OFF. Symulator nie otwiera portu NUT.
 Docelowa platforma to samodzielny węzeł PVE 9 / Debian 13, systemd i NUT 2.8.1. Wymagany
 jest działający pve-guests.service, skonfigurowane repozytoria APT i
 dostęp do konsoli. Zweryfikuj źródła przed uruchomieniem jako root.
-Po zalogowaniu pobierz z [wydania v1.0.1](https://github.com/ykrisw/ProxmoxNUTControl/releases/tag/v1.0.1) załączniki `ProxmoxNUTControl-1.0.1.tar.gz` i `ProxmoxNUTControl-1.0.1.tar.gz.sha256`. Suma dotyczy instalatora. W katalogu z oboma plikami wykonaj `sha256sum -c ProxmoxNUTControl-1.0.1.tar.gz.sha256`. Przy rozbieżności przerwij instalację.
+Pobierz przekazane pliki `ProxmoxNUTControl-1.0.2.tar.gz` i `ProxmoxNUTControl-1.0.2.tar.gz.sha256`. Suma dotyczy instalatora. W katalogu z oboma plikami wykonaj `sha256sum -c ProxmoxNUTControl-1.0.2.tar.gz.sha256`. Przy rozbieżności przerwij instalację.
 Przenieś archiwum na węzeł i rozpakuj w pustym katalogu przez
-`tar -xzf /root/ProxmoxNUTControl-1.0.1.tar.gz --strip-components=1`. Skrypt korzysta z lokalnych
+`tar -xzf /root/ProxmoxNUTControl-1.0.2.tar.gz --strip-components=1`. Skrypt korzysta z lokalnych
 plików i repozytoriów APT. Na PVE nie potrzeba Git, konta ani tokenu GitHub.
 Przed instalacją ogranicz port panelu w zaporze do stacji administratora.
 Poniższy przykład wymaga podmiany IP hosta, portu HTTPS i sieci administratora.
@@ -66,7 +66,7 @@ sudo, instaluje aplikację w /opt/pnc i pyta o hasło. Maskuje nut-monitor,
 aby upsmon nie realizował równoległej polityki wyłączania. Przy przerwanej
 instalacji uruchom ponownie `./manage.sh check`, a następnie to samo polecenie instalacji. Instalator rozpoznaje znacznik rozpoczętej instalacji, a w starszej wersji także przerwę przed ustawieniem hasła po wdrożeniu plików PNC. Nie przejmuje działającej konfiguracji NUT. Jeśli dpkg zgłasza błąd, najpierw sprawdź stan pakietów. Do działającej instalacji używaj `update`.
 
-## Aktualizacja do 1.0.1
+## Aktualizacja z 1.0.1 do 1.0.2
 
 1. Zapewnij konsolę i okno serwisowe. W Diagnostyce wykonaj kopię. Zabezpiecz kopię poza hostem, w tym dane z `/var/lib/pnc`, `/etc/nut` i `/etc/pnc`. Zawierają hasła i klucz prywatny. Zachowaj poprzedni instalator.
 2. Sprawdź OL dla każdego UPS-a i brak oczekującego wyłączenia. Zdalne FSD blokuje aktualizację nawet przy OL. Najpierw ustal przyczynę na serwerze nadrzędnym. Uruchom poniższe polecenia jako root z nowego, osobno rozpakowanego katalogu.
@@ -75,23 +75,38 @@ instalacji uruchom ponownie `./manage.sh check`, a następnie to samo polecenie 
 ./manage.sh fingerprint
 ./manage.sh update
 ./manage.sh fingerprint
-systemctl is-active pnc-guard pnc-web nut-server
+systemctl is-active pnc-guard pnc-web nut-server pnc-tls.timer
 upsc -l 127.0.0.1
 ```
 
 3. Porównaj odcisk HTTPS, nazwy, przypisania, progi i czas pracy każdego UPS-a. Przy skonfigurowanych trasach LAN sprawdź `systemctl is-active pnc-link` i odczyty z klientów. Aktualizacja restartuje usługi aplikacji. Zaplanuj przerwę w monitorowaniu.
 4. Przy błędzie sprawdź stan usług i dzienniki. Skrypt próbuje przywrócić poprzednią wersję przy błędzie wdrożenia. Nie zakładaj, że ochrona powróciła, dopóki nie potwierdzisz działania pnc-guard i aktualnych odczytów. Nie uruchamiaj czystej instalacji na istniejącym systemie.
 
-## Firefox w LAN
+## Pierwsze wejście przez Firefox w LAN
 
 Panel nasłuchuje tylko na wybranym adresie IPv4 RFC1918 i porcie 1024–65535 z wyłączeniem 3493 i 8006. Aplikacja dopuszcza ruch ze wskazanego zakresu prywatnego CIDR i samego hosta na potrzeby testu gotowości. Preferuj /32. Nie ufa nagłówkom X-Forwarded-For. Kontrola działa po zestawieniu TLS, więc nadal stosuj zaporę. Nie wystawiaj portu do Internetu.
 
-Instalator domyślnie tworzy samopodpisany certyfikat serwera dla IP panelu, ważny 365 dni. Zachowuje go w `/etc/pnc/server.crt` wraz z prywatnym kluczem `/etc/pnc/server.key`. Nie kopiuj klucza do przeglądarki. Nie trzeba importować CA.
+Instalator domyślnie tworzy samopodpisany certyfikat serwera dla IP panelu, ważny 10 lat kalendarzowych. Zachowuje go w `/etc/pnc/server.crt` wraz z prywatnym kluczem `/etc/pnc/server.key`. Nie kopiuj klucza do przeglądarki. Nie trzeba importować CA.
 
 1. Po instalacji odczytaj adres HTTPS, odcisk SHA-256 **certyfikatu serwera** i termin ważności na konsoli PVE. Aby wyświetlić je ponownie, użyj `./manage.sh fingerprint`.
 2. Otwórz w zwykłym profilu Firefox podany adres, np. `https://192.168.10.20:8443/`. Przy ostrzeżeniu o samopodpisanym certyfikacie wybierz „Zaawansowane” i wyświetl certyfikat witryny. Porównaj cały odcisk SHA-256 z odciskiem z konsoli PVE. Sprawdź IP i termin ważności. Przy rozbieżności lub innym błędzie przerwij połączenie.
 3. Tylko po zgodnej weryfikacji zaakceptuj wyjątek dla tej witryny. Firefox może zapamiętać go dla konkretnego profilu, adresu, portu i certyfikatu. Zmiana portu lub certyfikatu wymaga ponownej weryfikacji. Jeżeli polityka przeglądarki blokuje wyjątki, użyj zaufanego certyfikatu.
 4. Zmiana portu lub listy dostępu przez `./manage.sh lan 192.168.10.20 9443 192.168.10.50/32` zachowuje certyfikat. Zmiana IP generuje nowy certyfikat domyślny. Aby jawnie odnowić certyfikat lub wrócić z własnego do samopodpisanego, dopisz `--renew`. Operacja LAN restartuje wyłącznie panel.
+
+### Automatyczne odnawianie i odzyskiwanie HTTPS
+
+W zakładce **Diagnostyka** sprawdzisz datę wygaśnięcia w UTC oraz stan automatycznego odnawiania. Domyślnie nie musisz nic konfigurować. Prawidłowy czas systemowy jest wymagany.
+
+- Timer `pnc-tls.timer` zleca kontrolę codziennie o północy według czasu hosta. Systemd nadrabia pominięty termin po uruchomieniu. Przy pozostałych 30 dniach lub mniej, również po wygaśnięciu, usługa generuje nową parę tylko dla certyfikatu zarządzanego przez aplikację. Zajęta blokada prac administracyjnych może przesunąć kontrolę do kolejnego cyklu.
+- Przed wymianą aplikacja sprawdza parę, adres IP, okres ważności i zastosowanie serwerowe. Następnie restartuje wyłącznie `pnc-web` i sprawdza odpowiedź HTTPS oraz zgodność przedstawionego certyfikatu. Przy błędzie przywraca stare pliki i ponawia uruchomienie panelu. Przywrócenie wygasłego certyfikatu nie przedłuża jego ważności.
+- Po wymianie zmienia się odcisk. Jeżeli Firefox ponownie pokaże ostrzeżenie, sprawdź nowy odcisk przez `./manage.sh fingerprint` na zaufanej konsoli przed zaakceptowaniem wyjątku. Polityki organizacji i przyszłe wersje przeglądarek mogą ograniczać wyjątki lub dopuszczalny okres ważności. W takiej sytuacji użyj zaufanego certyfikatu.
+- Używaj `--tls` do wgrywania własnych certyfikatów. Aplikacja nie odnawia ich automatycznie. Zmiana daty ważności przy aktualizacji z 1.0.1 nie jest wymagana. Istniejący ważny certyfikat pozostaje na miejscu. Dziesięcioletni okres obowiązuje od utworzenia nowego domyślnego certyfikatu.
+
+**W razie awarii** sprawdź `systemctl status pnc-tls.timer pnc-tls.service pnc-web` i `journalctl -u pnc-tls.service -n 50`. Usługa jednorazowa może być nieaktywna po pomyślnym wykonaniu. Timer powinien być aktywny. Polecenie `./manage.sh renew-tls` jako root tworzy nową parę samopodpisaną dla aktualnego IP. Jawnie zastępuje również własny certyfikat. Aby zachować własnego wystawcę, użyj `lan … --tls`. Po operacji zweryfikuj odcisk.
+
+**Kopia i odzyskiwanie.** Po konfiguracji UPS wybierz w Diagnostyce „Utwórz kopię lokalną”. Obok kopii ustawień UPS powstaje osobny plik `/etc/pnc/tls.backup` z certyfikatem, kluczem i informacją o sposobie odnawiania. Jest czytelny wyłącznie dla roota (0600). Klucz roboczy ma uprawnienia 0640, root:pnc. Chroń kopie poza hostem szyfrowaniem. Wykonaj nową kopię po zmianie certyfikatu. Kopie z 1.0.1 nie zawierają tego pliku.
+
+Przywrócenie ustawień UPS w panelu pozostawia aktualne HTTPS bez zmian. Aby osobno odzyskać HTTPS, przywróć w razie potrzeby `tls.backup` do `/etc/pnc` jako root z trybem 0600 i uruchom `./manage.sh restore-tls`. Polecenie wymaga poprawnego `lan.env` oraz ważnej pary dla bieżącego IP. Zachowuje bieżący port i listę dostępu, przywraca rodzaj certyfikatu oraz włącza timer. Po utracie instalacji odtwórz jednostki z instalatora, zanim przywrócisz parę. Przy deinstalacji usuwane są także timer, usługa, certyfikat, klucz i lokalna kopia TLS.
 
 ### Własny certyfikat
 
@@ -167,7 +182,7 @@ Kreator pojawia się przy pierwszym uruchomieniu bez zapisanej konfiguracji. Pó
 
 ### Profile
 
-| System | Zachowanie 1.0.1 |
+| System | Zachowanie 1.0.2 |
 |---|---|
 | QNAP QTS i QuTS hero | Dodanie urządzenia udostępnia `qnapups`. Odczyt bez LOGIN jest możliwy. Nie ma domyślnego hasła QNAP. Jeżeli konkretne oprogramowanie wymaga `admin`, użyj istniejącego konta albo dodaj je z właściwym hasłem w Ustawieniach. Odpowiedź `ERR VAR-NOT-SUPPORTED` na poprawne `GET VAR` dla znanego UPS potwierdza komunikację. Klient otrzymuje oryginalny błąd bez zastępczej wartości. |
 | Synology DSM | Alias `ups`. Dla aktywnego profilu LAN, jeśli nie ma własnego konta upsmon ani monuser, powstaje wyłącznie secondary `upsmon` ze znanym hasłem zgodności `secret`. Usługa LAN dopuszcza ten login i wariant `monuser` wyłącznie z adresów DSM. Po usunięciu ostatniego DSM konto automatyczne znika. Ręcznie zdefiniowane konta mają pierwszeństwo i własne hasła. |

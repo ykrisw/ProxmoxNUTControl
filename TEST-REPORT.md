@@ -9,7 +9,7 @@ Baza v1.0.4, af33262167b958de75930d67f9410a07908e735e. Zakres obejmuje instalato
 | Instalacja i odzyskiwanie | PASS w symulacji | Skrypt z tagu v1.0.4, błąd restartu, rollback, aktualizacja, porównanie konfiguracji i TLS, pełne usunięcie, kontrola oraz reinstalacja |
 | Ochrona i USB | PASS w symulacji | Preflight odrzuca niedozwolone operacje, testy OB/OL, FSD, zaniku komunikacji, urządzeń obecnych i nieobecnych, praw USB i kont należą do powyższych zestawów |
 | test-nut.sh, integration_multi.py | PASS | Rzeczywiste procesy NUT, symulowane źródła, 21 klientów w jednym teście, sześć sterowników i ośmiu klientów w drugim, izolacja aliasów i FSD |
-| Nagłówek | 56/56 | Firefox, 7 zakładek, PL/EN, oba motywy, 390 i 1280 px |
+| Nagłówek | 84/84 | Firefox, 7 zakładek, PL/EN, oba motywy, 390, 1280 i 2048 px, ten sam styl podpisu i wersji (8,91 px) |
 | HTTPS | PASS | Lokalny Gunicorn, Firefox i Chromium, wyjątek dla witryny, diagnostyka i zmiana hasła PL/EN. Pięć dodatkowych prób Firefox z certyfikatem testowym obejmuje kreator, ponowienie, sesje, motywy, urządzenia i statusy |
 | Kontrole | PASS | ShellCheck, node --check, test_status.js, udevadm verify, git diff --check |
 | GUI | Próby uruchomienia | Windows Server 2022 x64, macOS 15 ARM64, Ubuntu 22.04 x64. Testy okna i osadzonego pakietu. AppImage uruchomiony także z systemem plików Linux Mint Cinnamon 22.3 w chroot bez FUSE z Xvfb. Wynik konkretnej kompilacji w GitHub Actions |
@@ -34,7 +34,7 @@ Baza v1.0.3 (21e6ec9d56115d5a36efda6739b6cb0fd1c8321c). Gałąź release-1.0.4. 
 | Przejście z tagu v1.0.3 | OK, symulacja | Osobna próba ze starym instalatorem, wymuszona awaria restartu, rollback, update, porównanie danych konfiguracyjnych i TLS bajt po bajcie, purge, check, reinstalacja |
 | Panel i hasło | OK | Weryfikacja obecnego hasła, powtórzenie, granice, sesje, kontrola żądania, limit prób, uprawnienia pliku z symulacją zmiany właściciela. Brak testu sudo na PVE |
 | Firefox i Chromium | 2/2 OK | Rzeczywiste przeglądarki headless, lokalny Gunicorn HTTPS i ostrzeżenie certyfikatu, logowanie, PL/EN, błędne obecne hasło, zmiana i ponowne logowanie. Środowisko testowe z ograniczoną izolacją przeglądarek |
-| Firefox | 5/5 OK | Kreator i ponowienie zapisu bez utraty pól, trwałość sesji, motywy, języki, widoki 390 i 1280 px, zegar, urządzenia i typy połączeń. Dane symulowane |
+| Firefox | 5/5 OK | Kreator i ponowienie zapisu bez utraty pól, trwałość sesji, motywy, języki, widoki 390, 1280 i 2048 px, ten sam styl podpisu i wersji (8,91 px), zegar, urządzenia i typy połączeń. Dane symulowane |
 | test-nut.sh | PASS | Procesy NUT 2.8.1 i symulowane źródła. 21 klientów, secondary, QNAP, odmowa INSTCMD, aliasy, FSD, utrata i powrót |
 | integration_multi.py | PASS | 6 sterowników, 8 klientów, symulowane RS-232, NIS, SNMPv2c/v3, izolacja QNAP/DSM, dwa FSD i utrata źródła |
 | HTTPS i ochrona | OK w regresji | OpenSSL, certyfikat 10-letni, odnowienie, wygaśnięcie, własna para, przywracanie. OB/OL/LB, progi, liczniki, odwołanie, brak danych, FSD. Sterowanie usługami i zamknięcie symulowane |
@@ -64,7 +64,7 @@ Baza programu to tag v1.0.2, commit 8a8bea23d76ca36972dc72355b7c19c1835c9d13. Ga
 | Hasło administratora | OK | Rzeczywisty kod zapisu i API w katalogu tymczasowym. Przerwanie instalacji przy pustym haśle, wznowienie z jednym znakiem, zmiana, spacja, Unicode, interpunkcja, 256 znaków. Odrzucenie pustego, niezgodnego potwierdzenia i 257 znaków bez uszkodzenia hasła. Stare hasło i sesja przestają działać |
 | TLS | OK | OpenSSL, 10 lat, próg 30 dni, wygaśnięcie, własny certyfikat, odzyskanie i rollback. Sterowanie systemd zastąpione atrapą |
 | Firefox 153.5.1 i Chromium 156.0.8078.79 | 2/2 OK | Gunicorn HTTPS na prywatnym IP, ostrzeżenie i wyjątek dla witryny, hasło jednoznakowe ustawione przez app.py password, Diagnostyka PL/EN |
-| Firefox | 5/5 OK | Kreator, trwałe sesje, ponowne uruchamianie, motywy, PL/EN, 390 i 1280 px, 22 wiersze, zegar, przypisania, RS-232, SNMPv3 i NIS |
+| Firefox | 5/5 OK | Kreator, trwałe sesje, ponowne uruchamianie, motywy, PL/EN, 390, 1280 i 2048 px, ten sam styl podpisu i wersji (8,91 px), 22 wiersze, zegar, przypisania, RS-232, SNMPv3 i NIS |
 | integration_multi.py | PASS | 6 sterowników, 8 klientów, QNAP/DSM, 2 FSD i awaria źródła |
 | test-nut.sh | PASS | 21 równoczesnych klientów, secondary, krótkie odpytywanie, VAR-NOT-SUPPORTED, odmowa INSTCMD, utrata i powrót łączności |
 | Ochrona | OK w symulacji | OB, OL, LB, progi, odwołanie, liczniki, utrata danych, FSD, blokowanie i ponowny pomiar |
@@ -94,7 +94,7 @@ Krzysztof Wojciechowski · [MIT](LICENSE) · wydanie `v1.0.2`. Bazą jest `v1.0.
 |---|---|---|
 | Python unittest | 136/136 OK | 108 z 1.0.1 i 28 dodatkowych przypadków. Ostatni przebieg 19,072 s |
 | TLS i instalator | OK | Wśród 136 testów jest 16 z test_tls.py, 13 z test_manage.py i 13 z test_nut_cleanup.py. PVE, APT i sterowanie usługami zastąpiono atrapami |
-| Firefox 153.5.1 | 5/5 scenariuszy regresji OK | HTTPS, kreator, trwałe logowanie, przeładowanie Gunicorn, wylogowanie, PL/EN, motywy, zegar, 390 i 1280 px, 22 wiersze, przypisania UPS, formularze RS-232, SNMPv3 i NIS |
+| Firefox 153.5.1 | 5/5 scenariuszy regresji OK | HTTPS, kreator, trwałe logowanie, przeładowanie Gunicorn, wylogowanie, PL/EN, motywy, zegar, 390, 1280 i 2048 px, ten sam styl podpisu i wersji (8,91 px), 22 wiersze, przypisania UPS, formularze RS-232, SNMPv3 i NIS |
 | Firefox 153.5.1 i Chromium 156.0.8078.79 | 2/2 OK | Nowy certyfikat samopodpisany na prywatnym IP, ostrzeżenie przeglądarki, wyjątek dla witryny, logowanie i Diagnostyka PL/EN. Bez importowania CA i bez globalnego pomijania błędów TLS |
 | Symulator | OK | Gunicorn z certyfikatem dla 127.0.0.1 przyjął HTTPS i odrzucił HTTP. W tymczasowej kopii użyto wolnego portu 18099, bo 8099 był zajęty |
 | NUT 2.8.1 · integration_multi.py | PASS | 6 sterowników, 8 klientów, aliasy QNAP i DSM, odizolowane FSD w dwóch grupach i utrata zdalnego serwera |
@@ -152,7 +152,7 @@ Baza `ec431b6e9567b965ea78299f883f553329be59c4`. Wersja zatwierdzona do wydania.
 | Obszar | Wynik | Co sprawdzono |
 |---|---|---|
 | Python | 108/108 OK, 16,013 s | Walidacja konfiguracji, HTTPS, uprawnienia, sesje, profile klientów, kopie, rollback, ochrona i instalator |
-| Firefox 153.5.1 · nagłówek | 16/16 OK | PL i EN, jasny i ciemny motyw, szerokości 320, 360, 390 i 1280 px. Dokładny tekst Krzysztof Wojciechowski, wyliczone 8,1 px, różnica linii bazowych 0 px. Sprawdzono wariant standardowy i demonstracyjny |
+| Firefox 153.5.1 · nagłówek | 16/16 OK | PL i EN, jasny i ciemny motyw, szerokości 320, 360, 390, 1280 i 2048 px, ten sam styl podpisu i wersji (8,91 px). Dokładny tekst Krzysztof Wojciechowski, wyliczone 8,1 px, różnica linii bazowych 0 px. Sprawdzono wariant standardowy i demonstracyjny |
 | Firefox · funkcje | 5/5 OK | Pierwsza konfiguracja, odczyty i czas HH:MM:SS, 22 wiersze urządzeń, wielojęzyczność, zmiana motywu, CRUD i przypisania, pola RS-232, SNMPv3 i NIS, sesja po ponownym otwarciu oraz przeładowaniu Gunicorn, wylogowanie |
 | NUT 2.8.1 · integration_multi.py | PASS | Sześć procesów sterowników, osiem symulowanych klientów, aliasy QNAP/DSM, dwa niezależne FSD, utrata zdalnego upsd |
 | NUT 2.8.1 · test-nut.sh | PASS | 21 równoczesnych klientów, secondary, różne długości haseł, krótkie odpytywanie QNAP, odmowa INSTCMD, utrata i powrót komunikacji |

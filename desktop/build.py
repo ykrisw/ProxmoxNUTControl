@@ -4,12 +4,15 @@ import hashlib
 import io
 from pathlib import Path
 import platform
+import re
 import shutil
 import subprocess
 import sys
 import tarfile
 
-NAME = 'ProxmoxNUTControl 1.0.5'
+template = subprocess.check_output(['git', 'show', 'HEAD:templates/index.html']).decode()
+VERSION = re.search(r"\{% set version = '(\d+\.\d+\.\d+)' %\}", template)[1]
+NAME = 'ProxmoxNUTControl ' + VERSION
 out = Path('dist')
 out.mkdir(exist_ok=True)
 file = out/(NAME+'.tar.gz')

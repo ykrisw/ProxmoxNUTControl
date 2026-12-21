@@ -11,7 +11,7 @@ strong span,.active,#guard{color:var(--accent)}
 small{font:600 12px monospace;letter-spacing:1px;text-transform:uppercase;color:var(--muted)}
 header .signature{display:flex;align-items:baseline;flex-wrap:wrap;column-gap:12px}
 header .wordmark{color:var(--text)}
-header .author{font-size:8.1px;text-transform:none;white-space:nowrap}
+header .author{font-size:8.91px;text-transform:none;white-space:nowrap}
 @media(max-width:600px){header .signature{column-gap:6px}header .author{letter-spacing:0}}
 .demo,#error{color:#e99429}
 .space{flex:1}

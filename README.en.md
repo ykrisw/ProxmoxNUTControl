@@ -2,7 +2,7 @@
 
 [Limits and recommendations](LIMITS.md) · Author Krzysztof Wojciechowski · [MIT License](LICENSE)
 
-[Polski](README.md) · [Test report](TEST-REPORT.md) · [Lab evidence](LAB-PVE9.md)
+[Polski](README.pl.md) · [Test report](TEST-REPORT.md) · [Lab evidence](LAB-PVE9.md)
 
 Test on an isolated standalone Proxmox VE 9 lab host before deployment. Keep a local console and independent power protection available. No container, VM or public repository is required. Do not use on a cluster or existing third-party NUT installation. There is no import or migration of unmanaged NUT.
 

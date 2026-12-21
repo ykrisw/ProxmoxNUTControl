@@ -101,3 +101,8 @@ Użytkownik potwierdził na macOS Apple Silicon połączenie SSH, kontrolę zgod
 
 ### 1.0.5 · druga kompilacja, wynik użytkownika
 Potwierdzono rzeczywistą aktualizację 1.0.5 → 1.0.5 oraz graficzną deinstalację. Usunięto konta i grupy pnc/nut, usługi, dane, konfigurację i zbędne zależności. Porty 3493 i 8443 były wolne, dpkg i systemd bez błędów. Pozostał /run/pnc-manage.lock. Dla Eaton Ellipse PRO 1600 (0463:ffff) po usunięciu odnotowano 0666 root:root. Ponowne zastosowanie reguł udev dało 0664 root:root. Wynik dotyczy poprzedniej kompilacji. Automatyczna korekta na fizycznym UPS pozostaje do potwierdzenia.
+
+### 1.0.5 FINAL · 8f248d0
+Użytkownik potwierdził świeżą instalację przez kreator graficzny na rzeczywistym produkcyjnym Proxmox VE oraz zatwierdził wygląd panelu. Przywracanie uprawnień USB po pełnej deinstalacji tej kompilacji sprawdzono w symulacji.
+
+The user confirmed a fresh graphical installation on a production Proxmox VE node and approved the panel layout. Restoring USB permissions after a full removal of this build was tested in simulation.

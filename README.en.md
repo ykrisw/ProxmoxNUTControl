@@ -8,13 +8,15 @@ Test on an isolated standalone Proxmox VE 9 lab host before deployment. Keep a l
 
 ## Graphical installation
 
-Download one file from the private release. No local Python or SSH client installation is required. Verify its SHA-256 against the report. GitHub can replace spaces with dots.
+Prepare SSH access from a trusted network and working APT repositories on a standalone Proxmox VE 9 node. Download one installer from [release 1.0.5](https://github.com/ykrisw/ProxmoxNUTControl/releases/tag/v1.0.5) to your workstation. No local Python or SSH client installation is required. Verify its SHA-256 against the release notes. GitHub can replace spaces with dots.
 
 | Platform | Start |
 |---|---|
 | Windows x86-64 | Open **ProxmoxNUTControl 1.0.5.exe**. SmartScreen may flag an unknown publisher. |
 | Apple Silicon macOS | Open **ProxmoxNUTControl 1.0.5.dmg** and launch the application inside. ARM64 only. |
 | Linux Mint x86-64 | Allow execution in file properties and open **ProxmoxNUTControl 1.0.5.AppImage**. Automatic extraction requires an executable temporary directory. FUSE is unnecessary. |
+
+The AppImage has no publisher signature. SHA-256 verifies download integrity.
 
 No Authenticode or Apple notarization. Ad hoc signing does not establish publisher identity. Check source, hashes and organizational policy. Gatekeeper may require per-app approval in Privacy & Security. Keep system security enabled.
 

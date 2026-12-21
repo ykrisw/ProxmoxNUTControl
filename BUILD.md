@@ -2,7 +2,7 @@
 
 ## Budowanie / Build
 
-Wymagania dotyczą wyłącznie komputera budującego. Użytkownik uruchamia jeden plik. W prywatnym repozytorium workflow desktop.yml buduje jeden pakiet, sprawdza go i przekazuje te same bajty trzem systemom. Kod serwera pochodzi z Git HEAD. Uruchom w katalogu głównym czystego checkoutu.
+Wymagania dotyczą wyłącznie komputera budującego. Użytkownik uruchamia jeden plik. Workflow desktop.yml buduje jeden pakiet, sprawdza go i przekazuje te same bajty trzem systemom. Kod serwera pochodzi z Git HEAD. Uruchom w katalogu głównym czystego checkoutu.
 
 Build dependencies are for maintainers only. The workflow produces one shared server archive from Git HEAD. Build from the root of a clean checkout using Python 3.12.10 with Tk.
 

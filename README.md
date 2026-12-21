@@ -9,13 +9,15 @@ Przed wdrożeniem przeprowadź próbę na odizolowanym węźle laboratoryjnym. [
 
 ## Instalacja graficzna
 
-Wybierz jeden plik z prywatnego wydania. Na komputerze nie trzeba instalować Pythona ani klienta SSH. Porównaj SHA-256 z raportem. GitHub może zamienić spacje w nazwach na kropki.
+Na samodzielnym węźle Proxmox VE 9 przygotuj dostęp SSH z zaufanej sieci i działające repozytoria APT. Na komputer administratora pobierz jeden instalator z [wydania 1.0.5](https://github.com/ykrisw/ProxmoxNUTControl/releases/tag/v1.0.5). Na komputerze nie trzeba instalować Pythona ani klienta SSH. Porównaj SHA-256 pliku z sumą w opisie wydania. GitHub może zamienić spacje w nazwach na kropki.
 
 | System | Uruchomienie |
 |---|---|
 | Windows x86-64 | Otwórz **ProxmoxNUTControl 1.0.5.exe**. SmartScreen może ostrzec o nieznanym wydawcy. |
 | macOS Apple Silicon | Otwórz **ProxmoxNUTControl 1.0.5.dmg**, następnie aplikację z obrazu. Tylko ARM64. |
 | Linux Mint x86-64 | We właściwościach **ProxmoxNUTControl 1.0.5.AppImage** zezwól na uruchamianie jako programu i otwórz plik. Automatyczne rozpakowanie podczas pracy zastępuje FUSE. Potrzebny wykonywalny katalog tymczasowy. |
+
+AppImage nie ma podpisu wydawcy. Suma SHA-256 pozwala sprawdzić integralność pobranego pliku.
 
 Brak podpisu Authenticode i notaryzacji Apple. Podpis techniczny ad hoc nie potwierdza tożsamości autora. Przy ostrzeżeniu zweryfikuj źródło, sumę i zasady organizacji. Gatekeeper może wymagać zezwolenia na tę aplikację w Prywatność i ochrona. Nie wyłączaj zabezpieczeń systemu.
 

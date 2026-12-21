@@ -18,13 +18,15 @@ Download one file from the private release. No local Python or SSH client instal
 
 No Authenticode or Apple notarization. Ad hoc signing does not establish publisher identity. Check source, hashes and organizational policy. Gatekeeper may require per-app approval in Privacy & Security. Keep system security enabled.
 
-1. Enter a private PVE IPv4 or hostname, SSH port (22) and root. Supply a password or choose your private key and enter its passphrase if encrypted. Another user requires existing passwordless sudo for the installer. No privileges are granted.
-2. Select **Test connection**. Compare the SSH SHA-256 fingerprint with a trusted independent source before accepting. Changed keys are blocked. After verified rotation an administrator can remove the corresponding record from .pnc-hosts in the home directory. Names are SHA-256 of the lowercase hostname or [host]:port for nonstandard ports.
-3. Review the detected version and select **Check compatibility**. Passwords are cleared on each operation. Enter credentials again for the next action. You can also select Install directly to run the checks automatically.
-4. For a fresh install enter an available HTTPS port (8443), an allowed private IPv4 CIDR containing this computer such as 192.168.1.0/24 or its address with /32, and the panel password twice. Select **Install** and keep the window open.
-5. **Open panel** and compare the TLS fingerprint before accepting a self-signed site exception. This fingerprint differs from SSH. Configure UPS sources and clients in the panel. Use Test connection to display the URL and fingerprint again.
+1. Enter the Proxmox IP, user (default root) and password. Advanced settings allow changing SSH port 22 or using a private key and its passphrase. Other accounts need existing passwordless sudo.
+2. Select **Next**. Compare the SSH SHA-256 fingerprint with a trusted independent source before accepting. Changed keys are blocked. After verified rotation an administrator can remove the corresponding record from .pnc-hosts in the home directory. Names are SHA-256 of the lowercase hostname or [host]:port for nonstandard ports.
+3. After approval the wizard reconnects, verifies the same key and checks compatibility and version. Credentials stay in memory for the session.
+4. Enter the new panel password twice and select **Install**. Advanced settings include HTTPS port 8443 and a network derived from host interfaces. If ambiguous, enter a private CIDR covering your workstation.
+5. **Open panel** and compare the TLS fingerprint before accepting a self-signed site exception. This fingerprint differs from SSH. Configure UPS sources and clients in the panel. Use Next to display the URL and fingerprint again.
 6. Select **Update** from 1.0.4 during a maintenance window on mains. The installer takes a local backup and preserves settings. After failure check version and services. Work may continue if SSH drops. Wait, check status and resume with identical IP, port and CIDR. A previously saved admin password remains in effect.
 7. **Uninstall** disables protection and performs a full purge after confirmation. Provide alternative protection and move backups off-host first. The graphical installer removes its own unchanged recovery files and reports retained material. Resolve conflicts before retrying. Package or system service failures can require host administrator assistance.
+
+**Original test build 1.0.5** — select Update without uninstalling. The wizard recognizes the original panel template. Modified recovery files in /root may block replacement. Preserve them off-host. The corrected build displays the version beside the language button and disables repeat updates.
 
 Firewall settings stay unchanged. Permit SSH TCP only from the management workstation, HTTPS TCP from the allowed network and TCP 3493 only from NUT clients. PVE needs DNS and access to its APT repositories. Use a direct LAN connection without NAT.
 

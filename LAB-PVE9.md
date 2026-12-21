@@ -95,3 +95,6 @@ Użytkownik wykonał próby na laboratoryjnym hoście PVE z symulowanymi źród�
 ### Procedura kontrolna dla RC 1 i 1.0.1
 
 Na wydzielonym PVE zachowaj kopię, zapisz fingerprint, nazwy i przypisania Preview 4. Wykonaj update według README. Porównaj fingerprint i odczyty wszystkich sześciu źródeł po restarcie usług. Sprawdź lokalnie odczyty przez upsc, reakcję klientów na brak danych źródła i powrót OL przed progiem. Testy FSD prowadź tylko przy izolacji klientów laboratoryjnych. Nie twórz /etc/killpower w celu testowania. Do testu purge użyj węzła przeznaczonego do ponownej instalacji.
+
+### Pierwsza kompilacja 1.0.5
+Użytkownik potwierdził na macOS Apple Silicon połączenie SSH, kontrolę zgodności i aktualizację z 1.0.4 na rzeczywistym węźle. Usługi, konfiguracja i TLS zachowane. Wynik dotyczy wcześniejszego instalatora. Przejście między kompilacjami 1.0.5 wymaga osobnej oceny.

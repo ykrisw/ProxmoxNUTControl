@@ -205,23 +205,30 @@ def previous_files(folder, ledger):
 def deploy(folder, tree, args, data, action, old, ledger):
     # Keep the old package available for rollback until manage.sh succeeds.
     with tempfile.TemporaryDirectory(dir=ROOT, prefix='.pnc-rollback-') as tmp:
+        command('./manage.sh', *args, cwd=tree, data=data, error=action)
         saved = Path(tmp)
+        missing = []
         try:
             for name, expected in old.items():
                 require(identity(ROOT/name) == expected, 'reserved')
                 (ROOT/name).rename(saved/name)
             reserve(folder)
             missing = [p.name for p in folder.iterdir() if not os.path.lexists(ROOT/p.name)]
-            command('./manage.sh', *args, cwd=tree, data=data, error=action)
+            progress('recovery')
+            keep(folder)
+            if missing:
+                with tempfile.TemporaryDirectory(dir=ledger.parent) as staging:
+                    record = Path(staging)/'record'
+                    record.write_text(json.dumps({n:identity(ROOT/n) for n in missing}))
+                    record.chmod(0o600)
+                    record.replace(ledger)
         except BaseException:
+            for name in missing:
+                if not (folder/name).exists() and (ROOT/name).exists():
+                    (ROOT/name).rename(folder/name)
             for src in saved.iterdir():
                 src.rename(ROOT/src.name)
             raise
-        progress('recovery')
-        keep(folder)
-        if missing:
-            ledger.write_text(json.dumps({n:identity(ROOT/n) for n in missing}))
-            ledger.chmod(0o600)
 
 
 def safe():
@@ -296,7 +303,11 @@ def execute(req):
             progress('backup')
             backup()
         progress(action)
+        if current == '1.0.5' and action == 'update':
+            expected = files(tree/'templates/index.html')
         deploy(folder, tree, args, data, action, old, ledger)
+        if current == '1.0.5' and action == 'update':
+            require(files(APP/'templates/index.html') == expected, 'verify')
         progress('verify')
         require(inventory() == '1.0.5', 'verify')
         command('systemctl','is-active','--quiet','pnc-web',error='verify')

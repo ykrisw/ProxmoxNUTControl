@@ -127,6 +127,6 @@ Version 1.0.5. Yes means a technical or safety requirement in this design. No me
 | Uprawnienia / Privileges | root lub sudo -n, Python 3 systemu PVE / root or noninteractive sudo, PVE system Python | Nie modyfikuj sudo dla wygody / Avoid widening privileges |
 | HTTPS | Adres SSH w RFC1918, CIDR obejmuje stację / Private SSH address, CIDR includes client | Bez NAT lub bastionu / No NAT or bastion |
 | Zasoby / Resources | Kontrola >32 MiB /root oraz >512 MiB /var przy instalacji, aktualizacji i kontroli / Space prechecks | Więcej na duże kopie i APT / Allow extra space for backups and APT |
-| Operacje / Operations | Aktualizacja GUI z 1.0.4. Limit bezczynności kanału 1800 s / GUI update from 1.0.4, channel idle timeout 1800 s | Po utracie połączenia sprawdź stan / Recheck after disconnect |
+| Operacje / Operations | Aktualizacja GUI z 1.0.4 i pierwotnej 1.0.5. Limit bezczynności kanału 1800 s / GUI update from 1.0.4 and original 1.0.5, channel idle timeout 1800 s | Po utracie połączenia sprawdź stan / Recheck after disconnect |
 | Odzyskiwanie / Recovery | Zmienione i niezarejestrowane pliki w /root zachowane / Edited and untracked recovery files retained | Sprawdź RECOVERY.md / Review RECOVERY.md |
 | Dystrybucja / Distribution | Brak Authenticode, Developer ID i notaryzacji / No publisher signature or notarization | Sumy z zaufanego źródła / Verify trusted digests |

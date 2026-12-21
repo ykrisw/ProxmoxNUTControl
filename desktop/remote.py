@@ -16,6 +16,8 @@ import tarfile
 import tempfile
 
 NAME = 'ProxmoxNUTControl 1.0.5'
+PREVIOUS_PACKAGE = 'f52f0b9d6204de54a27052f47692c5c907dae198bb673e30705a2cee914723ba'
+PREVIOUS_TEMPLATE = '06bfa95db06881b3391caf648d066f108ea4e5cc0eb7e0745d792312df1e10d5'
 ROOT = Path('/root')
 STATE = Path('/var/lib/pnc')
 APP = Path('/opt/pnc')
@@ -53,8 +55,47 @@ def inventory():
     if (STATE/'owned').is_file():
         title = (APP/'templates/index.html').read_text()
         match = re.search(r'<title>ProxmoxNUTControl (\d+\.\d+\.\d+)</title>', title)
+        if not match:
+            match = re.search(r"\{% set version = '(\d+\.\d+\.\d+)' %\}", title)
         return match[1] if match else 'unknown'
     return 'empty'
+
+
+def upgrade_available(version):
+    if version == '1.0.4':
+        return True
+    page = APP/'templates/index.html'
+    return (version == '1.0.5' and page.is_file() and not page.is_symlink()
+            and files(page).hex() == PREVIOUS_TEMPLATE)
+
+
+def progress(stage):
+    if __name__ == '__main__':
+        try:
+            print(json.dumps(dict(stage=stage)), flush=True)
+        except BrokenPipeError:
+            pass  # A disconnected client must not interrupt manage.sh.
+
+
+def suggest(address, source):
+    """Match the actual PVE interface, not a guessed prefix or a default route."""
+    try:
+        peer = ipaddress.IPv4Address(source)
+        conn = os.environ.get('SSH_CONNECTION', '').split()
+        if conn and (len(conn) != 4 or conn[0] != source or conn[2] != address):
+            return ''
+        interfaces = json.loads(command('ip','-j','-4','address','show','up'))
+        networks = {ipaddress.IPv4Network((address, addr['prefixlen']),strict=False)
+                    for interface in interfaces for addr in interface['addr_info']
+                    if addr.get('local') == address and addr.get('family') == 'inet'}
+        if len(networks) == 1:
+            net = networks.pop()
+            if peer in net and any(net.subnet_of(ipaddress.IPv4Network(private)) for private in
+                                   ('10.0.0.0/8','172.16.0.0/12','192.168.0.0/16')):
+                return str(net)
+    except (KeyError, TypeError, ValueError, Failure, OSError):
+        pass
+    return ''
 
 
 def panel():
@@ -143,6 +184,46 @@ def backup():
         out.replace(STATE/out.name)
 
 
+def previous_files(folder, ledger):
+    # Only replace the original three unmodified recovery paths from the test GUI.
+    names = [p.name for p in folder.iterdir() if os.path.lexists(ROOT/p.name)]
+    if not names:
+        return {}
+    require(ledger.is_file() and not ledger.is_symlink(), 'reserved')
+    evidence = json.loads(ledger.read_bytes())
+    package = ROOT/(NAME+'.tar.gz')
+    require(package.name in names and not package.is_symlink() and package.is_file()
+            and files(package).hex() == PREVIOUS_PACKAGE, 'reserved')
+    with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+        unpack(Path(tmp), package.read_bytes(), PREVIOUS_PACKAGE)
+        for name in names:
+            require(evidence.get(name) == identity(ROOT/name)
+                    and files(ROOT/name) == files(Path(tmp)/name), 'reserved')
+    return {name:evidence[name] for name in names}
+
+
+def deploy(folder, tree, args, data, action, old, ledger):
+    # Keep the old package available for rollback until manage.sh succeeds.
+    with tempfile.TemporaryDirectory(dir=ROOT, prefix='.pnc-rollback-') as tmp:
+        saved = Path(tmp)
+        try:
+            for name, expected in old.items():
+                require(identity(ROOT/name) == expected, 'reserved')
+                (ROOT/name).rename(saved/name)
+            reserve(folder)
+            missing = [p.name for p in folder.iterdir() if not os.path.lexists(ROOT/p.name)]
+            command('./manage.sh', *args, cwd=tree, data=data, error=action)
+        except BaseException:
+            for src in saved.iterdir():
+                src.rename(ROOT/src.name)
+            raise
+        progress('recovery')
+        keep(folder)
+        if missing:
+            ledger.write_text(json.dumps({n:identity(ROOT/n) for n in missing}))
+            ledger.chmod(0o600)
+
+
 def safe():
     command('/usr/bin/python3', '-I', APP/'control.py', 'preflight', error='power')
 
@@ -151,9 +232,11 @@ def execute(req):
     action = req['action']
     ledger = STATE/'desktop-recovery.json'
     require(os.geteuid() == 0, 'root')
+    progress('inventory')
     current = inventory()
     if action == 'connect':
         return dict(version=current, **(panel() if current in ('1.0.4', '1.0.5') else {}))
+    progress('platform')
     require(shutil.which('pveversion') and Path('/etc/pve').is_dir() and
             not Path('/etc/pve/corosync.conf').exists() and not Path('/etc/killpower').exists()
             and command('pveversion').startswith('pve-manager/9.'), 'system')
@@ -166,27 +249,38 @@ def execute(req):
     if action == 'install':
         require(current in ('empty','partial'), 'exists')
     if action == 'update':
-        require(current == '1.0.4', 'upgrade')
+        require(upgrade_available(current), 'upgrade')
     if action == 'remove':
         require(current in ('partial','purging','1.0.4','1.0.5'), 'missing')
-    if current in ('1.0.4', '1.0.5') and action in ('update','remove','check'):
+    if current in ('1.0.4', '1.0.5') and action in ('update','remove'):
+        progress('power')
         safe()
     with tempfile.TemporaryDirectory(dir=ROOT, prefix='.pnc-') as tmp:
         folder = Path(tmp)
+        progress('digest')
         tree = unpack(folder, base64.b64decode(req['archive'], validate=True), req['sha'])
         if current in ('empty','partial') and action != 'remove':
+            progress('conflicts')
             command('./manage.sh', 'check', cwd=tree, error='conflict')
         if action == 'check':
-            require(current not in ('unknown','purging'), 'exists')
-            return dict(version=current, **(panel() if current.startswith('1.') else {}))
+            result = dict(version=current, upgrade=upgrade_available(current))
+            if current in ('empty','partial'):
+                progress('network')
+                result.update(cidr=suggest(req['ip'],req['source']), source=req['source'])
+            elif current not in ('unknown','purging'):
+                result.update(panel())
+            return result
         if action == 'remove':
             evidence = json.loads(ledger.read_bytes()) if ledger.is_file() else {}
+            progress('remove')
             command('./manage.sh','uninstall','--disable-protection','--purge-nut',
                     cwd=tree, error='remove')
+            progress('cleanup')
             command('./manage.sh','check',cwd=tree,error='retained')
             return dict(version='removed', retained=cleanup_recovery(folder, evidence))
-        reserve(folder)
-        missing = [src.name for src in folder.iterdir() if not os.path.lexists(ROOT/src.name)]
+        old = previous_files(folder, ledger) if action == 'update' and current == '1.0.5' else {}
+        if not old:
+            reserve(folder)
         if action == 'install':
             ip = str(ipaddress.IPv4Address(req['ip']))
             port = str(int(req['port']))
@@ -199,15 +293,15 @@ def execute(req):
             os.environ['PNC_DESKTOP'] = '1'
         else:
             args, data = ['update'], None
+            progress('backup')
             backup()
-        command('./manage.sh', *args, cwd=tree, data=data, error=action)
-        keep(folder)
-        if missing:
-            ledger.write_text(json.dumps({n:identity(ROOT/n) for n in missing}))
-            ledger.chmod(0o600)
+        progress(action)
+        deploy(folder, tree, args, data, action, old, ledger)
+        progress('verify')
         require(inventory() == '1.0.5', 'verify')
         command('systemctl','is-active','--quiet','pnc-web',error='verify')
         command('systemctl','is-active','--quiet','pnc-guard',error='verify')
+        progress('tls')
         command('/usr/bin/python3','-I',APP/'lan.py','probe',error='tls')
         return dict(version='1.0.5', **panel())
 

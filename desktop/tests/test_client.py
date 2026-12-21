@@ -60,7 +60,7 @@ class Test(unittest.TestCase):
         for file in Path('dist').glob('*.tar.gz*'):
             (self.path/file.name).write_bytes(file.read_bytes())
 
-    def talk(self, changed=False, confirm=True, drop=False, action='connect', **fields):
+    def talk(self, changed=False, confirm=True, drop=False, action='connect', rotate=False, **fields):
         srv = self.srv = Server()
         srv.authorized = self.key
         with socket.socket() as listener:
@@ -68,8 +68,20 @@ class Test(unittest.TestCase):
             listener.listen()
             port = listener.getsockname()[1]
             def serve():
+                with paramiko.Transport(listener.accept()[0]) as first:
+                    first.add_server_key(self.key)
+                    try:
+                        first.start_server(server=srv)
+                        first.accept(2)
+                    except (EOFError,OSError,paramiko.SSHException):
+                        pass
+                if changed or not confirm:
+                    return
+                if rotate:
+                    srv.authorized = paramiko.RSAKey.generate(2048)
+
                 with paramiko.Transport(listener.accept()[0]) as t:
-                    t.add_server_key(self.key)
+                    t.add_server_key(srv.authorized)
                     try:
                         t.start_server(server=srv)
                         ch = t.accept(3)
@@ -90,7 +102,8 @@ class Test(unittest.TestCase):
                 pins.mkdir()
                 (pins/hashlib.sha256(f'[127.0.0.1]:{port}'.encode()).hexdigest()).write_text('other')
             try:
-                return client.run(action,inputs(ssh=str(port),**fields),lambda k:confirm,lambda m:None)
+                self.progress = []
+                return client.run(action,inputs(ssh=str(port),**fields),lambda k:confirm, self.progress.append)
             finally:
                 worker.join(4)
 
@@ -103,6 +116,15 @@ class Test(unittest.TestCase):
         key = self.path/'test-key'
         self.key.write_private_key_file(str(key),'passphrase')
         self.assertEqual(self.talk(key=str(key),secret='passphrase')['version'],'empty')
+
+    def test_reconnect_after_expiry(self):
+        self.assertEqual(self.talk()['version'],'empty')
+        self.assertEqual(self.progress,['ssh','reconnect','upload'])
+
+    def test_changed_on_fresh_connection(self):
+        with self.assertRaisesRegex(client.Problem,'changed'):
+            self.talk(rotate=True)
+        self.assertFalse(self.srv.auth)
 
     def test_changed(self):
         with self.assertRaisesRegex(client.Problem,'changed'):

@@ -18,7 +18,7 @@ jobs:
           python-version: '3.12.10'
       - run: python desktop/build.py --server
       - run: python -m pip install -r desktop/requirements.txt
-      - run: PYTHONPATH=desktop python -m unittest discover -v desktop/tests
+      - run: PYTHONPATH=desktop xvfb-run -a python -m unittest discover -v desktop/tests
       - uses: actions/upload-artifact@v4
         with:
           name: pnc-server
@@ -63,7 +63,7 @@ jobs:
       actions: read
     uses: ./.github/workflows/mint.yml
   stage:
-    needs: build
+    needs: [build, mint]
     runs-on: ubuntu-22.04
     if: github.ref == 'refs/heads/release-1.0.5'
     permissions:

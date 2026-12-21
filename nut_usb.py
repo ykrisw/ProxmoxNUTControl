@@ -87,6 +87,8 @@ def observe(stage, path):
     with opened(path, pair, node) as (fd, file, current):
         if stage == "before":
             if not file.exists():
+                # PROGRAM runs before udev commits its pending MODE/GROUP.
+                # This is identity evidence, not a final system permissions policy.
                 save(file, {"original": current})
         elif file.exists():
             data = json.loads(file.read_bytes())
@@ -129,13 +131,13 @@ def restore():
                 continue
             data = json.loads(file.read_bytes())
             original = data["original"]
-            if current == original:
+            if current == data.get("restored", original) and not data.get("restoring"):
                 continue
             applied = data.get("applied")
             if not applied or applied[0] != original[0] or applied[1] != grp.getgrnam("nut").gr_gid:
                 raise ValueError(f"{node}: no confirmed NUT change / brak potwierdzenia")
             intermediate = [*original[:2], applied[2]]
-            if current != applied and not (data.get("restoring") and current == intermediate):
+            if current != applied and not (data.get("restoring") and current in (intermediate, [*original[:2], 0o600])):
                 raise ValueError(f"{node}: permissions changed externally / obca zmiana uprawnień")
             for proc in PROC.glob("[0-9]*"):
                 try:
@@ -150,6 +152,8 @@ def restore():
                             raise ValueError(f"{node}: in use / używane, PID {proc.name}")
                 except FileNotFoundError:
                     continue
+            if RULE.exists():
+                raise ValueError(f"{node}: NUT rules still present")
             data["restoring"] = True
             save(file, data)
             pinned = f"/proc/self/fd/{fd}"
@@ -157,9 +161,22 @@ def restore():
                 raise ValueError(f"{node}: concurrent change")
             if current[1] != original[1]:
                 os.chown(pinned, -1, original[1])
-            os.chmod(pinned, original[2])
-            if attributes(os.fstat(fd)) != original:
+            # Legacy records may contain the kernel's initial 0666. Never replay
+            # that transient mode. Only the post-purge rules decide final access.
+            os.chmod(pinned, 0o600)
+            if not os.path.samestat(os.fstat(fd), node.lstat()) or device(path) != (pair, node):
+                raise ValueError(f"{node}: device replaced")
+            subprocess.run(["udevadm", "trigger", "--action=add", "--settle",
+                            "--subsystem-match=usb", "--attr-match=idVendor=" + pair[0],
+                            "--attr-match=idProduct=" + pair[1], str(path.resolve())], check=True)
+            subprocess.run(["udevadm", "settle", "--timeout=30"], check=True)
+            final = attributes(os.fstat(fd))
+            if (not os.path.samestat(os.fstat(fd), node.lstat()) or device(path) != (pair, node)
+                    or final[1] == applied[1]):
                 raise ValueError(f"{node}: restoration failed")
+            del data["restoring"]
+            data["restored"] = final
+            save(file, data)
             print(f"{node}: przywrócono uprawnienia / permissions restored")
 
 

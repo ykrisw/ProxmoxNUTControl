@@ -14,8 +14,14 @@ services=(pnc-tls.timer pnc-tls.service pnc-web.service pnc-guard.service pnc-re
 network=nut-server.service.d/pnc-network.conf
 driver=nut-driver@.service.d/pnc-driver.conf
 assets=("${services[@]}" "$network" "$driver")
-exec 9>/run/pnc-manage.lock
-flock -n 9 || fail 'Another management operation is running'
+# Serialize even a read-only check on a clean host, without creating a lock file.
+exec 8</run/
+flock -n 8 || fail 'Another management operation is running'
+if [[ ${1:-} != check || -e /run/pnc-manage.lock ]]; then
+  exec 9>>/run/pnc-manage.lock
+  flock -n 9 || fail 'Another management operation is running'
+  [[ /proc/$$/fd/9 -ef /run/pnc-manage.lock ]] || fail 'Management lock changed'
+fi
 platform(){
   [[ $(pveversion) == pve-manager/9.* ]] || fail 'Requires PVE 9'
   [[ ! -e /etc/killpower && ! -L /etc/killpower ]] || fail "Unsafe NUT powerdown flag"
@@ -147,7 +153,11 @@ install_packages(){
       candidates+=("$pkg")
     fi
   done <<< "$plan"
-  apt-get --no-remove install -y "$@" || rc=$?
+  # Keep downloads separate from administrator and other APT cache entries.
+  local archives
+  archives=$(mktemp -d "$state/archives.XXXXXX")
+  apt-get --no-remove -o "Dir::Cache::archives=$archives/" install -y "$@" || rc=$?
+  rm -rf -- "$archives"
   for pkg in "${candidates[@]}"; do
     if [[ $(dpkg-query -W -f='${db:Status-Status}' "$pkg" 2>/dev/null || true) == installed ]]; then
       echo "$pkg" >> "$state/new-packages"
@@ -279,6 +289,7 @@ finish_purge(){
     if [[ -d /run/pnc-usb ]]; then rmdir /run/pnc-usb; fi
   fi
   rm -rf "$state"
+  [[ /proc/$$/fd/9 -ef /run/pnc-manage.lock ]] || fail 'Management lock changed'
   rm -f /run/pnc-manage.lock
   echo 'No conflict detected'
 }

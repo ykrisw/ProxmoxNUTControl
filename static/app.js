@@ -141,7 +141,7 @@ function translate() {
   showScan()
   renderStatus()
 }
-let selectedUnit='', savedUSB
+let editingUPS=false, selectedUnit='', savedUSB
 const fleet=c=>[c,...(c.extra||[])]
 function fillUnits(id,c){
   const node=$(id),prior=node.value
@@ -186,7 +186,12 @@ function selectUnit(u){
   sourceFields()
   showStep()
 }
+$('cancelUPS').onclick=()=>{
+  message()
+  page('hardware')
+}
 $('newUPS').onclick=()=>{
+  editingUPS=true
   selectUnit({name:'',driver:'usbhid-ups',mode:'off',seconds:300,level:30})
   $('ups').focus()
 }
@@ -255,7 +260,7 @@ function renderFleet(s){
       const b=document.createElement('button')
       b.textContent=t(pair);b.onclick=fn;controls.append(b)
     }
-    button('Edytuj|Edit',()=>{selectUnit(u);$('ups').focus()})
+    button('Edytuj|Edit',()=>{editingUPS=true;selectUnit(u);$('ups').focus()})
     if(i){
       button('Przypisz Proxmox|Assign Proxmox',()=>change('unit',{old:u.name,host:true}))
       button('Usuń|Delete',()=>change('unit',{old:u.name}))
@@ -268,6 +273,8 @@ function renderFleet(s){
 function showStep(){
   const group=current==='hardware'&&selectedUnit!==snapshot?.config.name
   fields.forEach((f,i)=>f.hidden=i!==step&&!(group&&i===2))
+  $('wizard').hidden=current==='hardware'&&!editingUPS
+  $('cancelUPS').hidden=current!=='hardware'
   $('supplyPanel').hidden=current!=='hardware'
   if(group)$('warning').hidden=false
   put('sourceTitle',current==='hardware'?(selectedUnit||t('Nowy UPS|New UPS')):'UPS')
@@ -281,6 +288,7 @@ function showStep(){
 const sections=['hardware','settings','protection']
 let current='home',editing=''
 function page(id){
+  editingUPS=false
   if(snapshot&&!snapshot.configured&&id!=='tools')id='setup'
   if(id!=='devices'){$('editor').hidden=true;$('clientPassword').value=''}
   $('passwordForm').hidden=id!=='settings'
@@ -509,6 +517,7 @@ async function change(action,data){
   busy=false
   if(ok){
     message('')
+    if(action==='unit')$('wizard').hidden=true
     if(['save','unit','device','restore'].includes(action)){
       scan=null;put('found','');initialized=false
       $('editor').hidden=true
@@ -600,7 +609,7 @@ async function openPanel(value){
   setInterval(refresh,5000)
   setInterval(()=>{
     protection()
-    for(const node of document.querySelectorAll('summary .online')){
+    for(const node of document.querySelectorAll('summary .online,#overviewList .online')){
       if(Date.now()>=Number(node.dataset.until)){
         node.className='offline'
         node.textContent=t('Rozłączono|Disconnected')
@@ -682,7 +691,7 @@ function editor(d={}){
   profile()
   $('clientName').focus()
 }
-$('manageDevices').onclick=()=>page('devices')
+
 $('assigned').onchange=profile
 $('os').onchange=profile
 $('newDevice').onclick=()=>editor()
@@ -707,10 +716,12 @@ function renderDevices(s){
     for(const d of [host,...(s.config.devices||[])]){
       const info=d.local?s.local:s.signals?.[d.ip]
       const connected=!!info?.connected
-      const row=document.createElement('details')
+      const overview=id==='overviewList'
+      const row=document.createElement(overview?'div':'details')
       row.dataset.ip=d.ip
-      row.open=open.has(d.ip)
-      const top=document.createElement('summary')
+      if(!overview)row.open=open.has(d.ip)
+      const top=document.createElement(overview?'div':'summary')
+      if(overview)top.className='deviceBar'
       for(const value of [d.name,systemLabel(d.os),d.ip,'UPS · '+(d.ups||s.config.name),connected?t('Połączono|Connected'):t('Rozłączono|Disconnected')]){
         const part=document.createElement('span')
         part.textContent=value
@@ -718,6 +729,7 @@ function renderDevices(s){
       }
       if(connected)top.lastChild.dataset.until=receivedAt+(30-info.age)*1000
       top.lastChild.className=connected?'online':'offline'
+      if(overview){row.append(top);fragment.append(row);continue}
       const more=document.createElement('div')
       more.className='row'
       const text=document.createElement('p')
@@ -736,5 +748,15 @@ function renderDevices(s){
   }
 }
 
+// Identical type metrics: align tops on the same flex line, leave wrapped rows alone.
+const author=document.querySelector('.signature .author')
+const versionLabel=$('version')
+const alignHeader=()=>{
+  const a=author.getBoundingClientRect(), v=versionLabel.parentElement.getBoundingClientRect()
+  const offset=a.top-(v.top+(v.height-versionLabel.getBoundingClientRect().height)/2)
+  versionLabel.style.transform=a.top>=v.top&&a.bottom<=v.bottom?'translateY('+100*offset/versionLabel.getBoundingClientRect().height+'%)':''
+}
+const headerObserver=new ResizeObserver(alignHeader)
+for(const node of [document.querySelector('header'),author,versionLabel.parentElement,$('logout')])headerObserver.observe(node)
 translate()
 resume()

@@ -21,7 +21,7 @@
 <article class="card"><span data-t="{{title}}"></span><h2 id="{{id}}"></h2></article>{% endfor %}
 </div>
 {% if demo %}<div class="card row"><strong data-t="Symulator UPS|UPS simulator"></strong><label hidden>UPS<select id="simUPS"></select></label><label>% <input id="soc" type="number" min="0" max="100" value="70"></label><button id="ob" data-t="Zanik zasilania|Power loss"></button><button id="ol" data-t="Powrót zasilania|Restore mains"></button></div>{% endif %}
-<div class="row"><h3 data-t="Urządzenia|Devices"></h3><button id="manageDevices" data-t="Zarządzaj →|Manage →"></button></div><div id="overviewList"></div>
+<div class="row"><h3 data-t="Urządzenia|Devices"></h3></div><div id="overviewList"></div>
 <h3 data-t="Ostatnie zdarzenia|Recent events"></h3><pre id="recent"></pre>
 </section>
 <section id="devices" hidden>
@@ -83,7 +83,7 @@
 </div><div class="row"><label><span data-t="Bateria (%)|Battery (%)"></span><input id="level" type="number" min="1" max="100" required></label></div>
 <p data-t="Zakres czasu 00:00:05–24:00:00. Zostaw zapas na zamknięcie gości. Powrót zasilania anuluje odliczanie tylko przed rozpoczęciem wyłączania.|Time range 00:00:05–24:00:00. Allow time to stop guests. Mains recovery cancels the countdown only before shutdown begins."></p>
 <p data-t="Przy aktywnej ochronie LB, ≤10% lub ≤00:01:00 pracy na baterii mają pierwszeństwo przed progami. Brak odczytu przez 00:01:00 po OB uruchamia zamykanie. FSD może zamknąć też klientów.|When enabled, LB, ≤10% or ≤00:01:00 remaining on battery override thresholds. 00:01:00 without data after OB initiates shutdown. FSD can shut down clients too."></p><pre id="summary"></pre></fieldset>
-<footer><button type="button" id="back" data-t="Wstecz|Back"></button><button id="next" class="primary"></button></footer></form>
+<footer><button type="button" id="back" data-t="Wstecz|Back"></button><button type="button" hidden id="cancelUPS" data-t="Anuluj|Cancel"></button><button id="next" class="primary"></button></footer></form>
 <form class="card" id="passwordForm" hidden novalidate>
 <h2 data-t="Hasło administratora|Administrator password"></h2>
 {% for field,label in [('current','Obecne hasło|Current password'),('new','Nowe hasło|New password'),('repeat','Powtórz nowe hasło|Repeat new password')] %}

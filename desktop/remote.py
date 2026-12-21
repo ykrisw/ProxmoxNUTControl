@@ -18,6 +18,8 @@ import tempfile
 NAME = 'ProxmoxNUTControl 1.0.5'
 PREVIOUS_PACKAGE = 'f52f0b9d6204de54a27052f47692c5c907dae198bb673e30705a2cee914723ba'
 PREVIOUS_TEMPLATE = '06bfa95db06881b3391caf648d066f108ea4e5cc0eb7e0745d792312df1e10d5'
+WIZARD_PACKAGE = 'f17948e7fdc1450ca3e2025801205ae4867b152aa74dd18ac2e340348353d47e'
+WIZARD_TEMPLATE = '90dc550b9d19942927c70721edd0ec4a62dd1d50b046caaa329fc0418534c5c9'
 ROOT = Path('/root')
 STATE = Path('/var/lib/pnc')
 APP = Path('/opt/pnc')
@@ -66,7 +68,7 @@ def upgrade_available(version):
         return True
     page = APP/'templates/index.html'
     return (version == '1.0.5' and page.is_file() and not page.is_symlink()
-            and files(page).hex() == PREVIOUS_TEMPLATE)
+            and files(page).hex() in (PREVIOUS_TEMPLATE, WIZARD_TEMPLATE))
 
 
 def progress(stage):
@@ -192,10 +194,12 @@ def previous_files(folder, ledger):
     require(ledger.is_file() and not ledger.is_symlink(), 'reserved')
     evidence = json.loads(ledger.read_bytes())
     package = ROOT/(NAME+'.tar.gz')
-    require(package.name in names and not package.is_symlink() and package.is_file()
-            and files(package).hex() == PREVIOUS_PACKAGE, 'reserved')
+    require(package.name in names and not package.is_symlink() and package.is_file(), 'reserved')
+    blob = package.read_bytes()
+    digest = hashlib.sha256(blob).hexdigest()
+    require(digest in (PREVIOUS_PACKAGE, WIZARD_PACKAGE), 'reserved')
     with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
-        unpack(Path(tmp), package.read_bytes(), PREVIOUS_PACKAGE)
+        unpack(Path(tmp), blob, digest)
         for name in names:
             require(evidence.get(name) == identity(ROOT/name)
                     and files(ROOT/name) == files(Path(tmp)/name), 'reserved')
@@ -279,11 +283,21 @@ def execute(req):
             return result
         if action == 'remove':
             evidence = json.loads(ledger.read_bytes()) if ledger.is_file() else {}
+            # Compare recovery files against the exact installed build on direct removal.
+            package = ROOT/(NAME+'.tar.gz')
+            if package.is_file() and not package.is_symlink() and evidence.get(package.name) == identity(package):
+                digest = files(package).hex()
+                if digest in (PREVIOUS_PACKAGE, WIZARD_PACKAGE):
+                    folder = Path(tmp)/'reference'
+                    folder.mkdir()
+                    unpack(folder, package.read_bytes(), digest)
             progress('remove')
             command('./manage.sh','uninstall','--disable-protection','--purge-nut',
                     cwd=tree, error='remove')
             progress('cleanup')
-            command('./manage.sh','check',cwd=tree,error='retained')
+            # finish_purge already ran check_install final under the management lock.
+            require(not any(os.path.lexists(p) for p in
+                            (STATE, APP, Path('/run/pnc-manage.lock'), Path('/run/pnc-usb'))), 'retained')
             return dict(version='removed', retained=cleanup_recovery(folder, evidence))
         old = previous_files(folder, ledger) if action == 'update' and current == '1.0.5' else {}
         if not old:

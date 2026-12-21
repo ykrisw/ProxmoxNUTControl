@@ -1,4 +1,5 @@
 """Run with PYTHONPATH=desktop. SSH is confined to loopback."""
+import shutil
 import base64
 import hashlib
 import json
@@ -239,6 +240,8 @@ class Test(unittest.TestCase):
             self.calls.append(cmd)
             if failure and failure in cmd:
                 raise remote.Failure(kw['error'])
+            if 'uninstall' in cmd:
+                shutil.rmtree(state)
             return 'pve-manager/9.3.1'
         self.enterContext(patch.object(remote,'command',side_effect=fake))
         self.bak = self.enterContext(patch.object(remote,'backup'))
@@ -249,6 +252,7 @@ class Test(unittest.TestCase):
         self.assertEqual(self.simulate('empty','install')['version'],'1.0.5')
         self.assertIn(('./manage.sh','install','--clean-host','192.168.1.1','8443','192.168.1.0/24'), self.calls)
         self.assertEqual(self.simulate('1.0.5','remove')['retained'],[])
+        self.assertNotIn(('./manage.sh','check'),self.calls)
         self.assertEqual(list((self.path/'root').iterdir()),[])
         self.simulate('empty','install')
 

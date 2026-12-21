@@ -299,6 +299,16 @@ esac
         )
         self.assertFalse((self.root / "var/lib/pnc").exists())
 
+    def test_check_lock(self):
+        import fcntl
+        lock = self.root / "run/pnc-manage.lock"
+        self.invoke("check")
+        self.assertFalse(lock.exists())
+        with lock.open("a") as active:
+            fcntl.flock(active, fcntl.LOCK_EX)
+            self.invoke("check", success=False)
+            self.assertTrue(lock.stat().st_ino == os.fstat(active.fileno()).st_ino)
+
     def test_purge_reinstall(self):
         self.install()
         self.invoke("lan", "192.168.5.1", "9443", "192.168.5.10/32")

@@ -55,9 +55,9 @@ footer{margin-top:30px}
 #duration label{min-width:0}
 #timing,article h2{font-variant-numeric:tabular-nums}
 #editor{margin-bottom:16px}
-details{background:var(--box);border:1px solid var(--line);padding:0 18px;border-radius:10px;margin:7px 0;overflow-wrap:anywhere}
-summary{display:grid;grid-template-columns:1.2fr 1fr 1fr 1fr auto;align-items:center;gap:12px;cursor:pointer;padding:14px 0;color:var(--muted);font-size:14px}
-summary span:first-child{font-weight:650;color:var(--text)}
+details,#overviewList>div{background:var(--box);border:1px solid var(--line);padding:0 18px;border-radius:10px;margin:7px 0;overflow-wrap:anywhere}
+:is(summary,.deviceBar){display:grid;grid-template-columns:1.2fr 1fr 1fr 1fr auto;align-items:center;gap:12px;cursor:pointer;padding:14px 0;color:var(--muted);font-size:14px}
+:is(summary,.deviceBar) span:first-child{font-weight:650;color:var(--text)}
 summary span:first-child:before{content:'› ';color:var(--accent)}
 details[open] summary span:first-child:before{content:'⌄ '}
 details .row{border-top:1px solid var(--line);padding:8px 0;font-size:14px}
@@ -66,7 +66,9 @@ details .row{border-top:1px solid var(--line);padding:8px 0;font-size:14px}
 .light .online{color:#087145}
 .light .offline,.light #deleteDevice{color:#b82137}
 .online:before,.offline:before{content:'● ';font-size:12px}
-@media(max-width:700px){summary{grid-template-columns:1fr auto;gap:5px}summary span:last-child{grid-column:2;grid-row:1}summary span:nth-child(3){text-align:right}details{padding:0 12px}}
-.supply{margin-bottom:12px;overflow-wrap:anywhere}#supplyPanel{margin-bottom:20px}.supply p{line-height:1.8}@media(max-width:700px){article.supply{display:block}summary span:nth-child(3){text-align:left}summary span:nth-child(4){text-align:right}}
+@media(max-width:700px){:is(summary,.deviceBar){grid-template-columns:1fr auto;gap:5px}:is(summary,.deviceBar) span:last-child{grid-column:2;grid-row:1}:is(summary,.deviceBar) span:nth-child(3){text-align:right}details,#overviewList>div{padding:0 12px}}
+.supply{margin-bottom:12px;overflow-wrap:anywhere}#supplyPanel{margin-bottom:20px}.supply p{line-height:1.8}@media(max-width:700px){article.supply{display:block}:is(summary,.deviceBar) span:nth-child(3){text-align:left}:is(summary,.deviceBar) span:nth-child(4){text-align:right}}
 @media(max-width:365px){header .signature{column-gap:4px}header .author{letter-spacing:-.5px}}
 @media(max-width:350px){header strong{width:calc(100% + 8vw);margin-inline:-4vw}}
+
+.deviceBar{cursor:default}

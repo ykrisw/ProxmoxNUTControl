@@ -4,12 +4,12 @@ Baza v1.0.4, af33262167b958de75930d67f9410a07908e735e. Zakres obejmuje instalato
 
 | Próba | Wynik | Środowisko i zakres |
 |---|---|---|
-| Python serwera | 155/155 | 154 wcześniejsze oraz nowy test rzeczywistego zapisu hasła z potoku. APT, konta, udev i usługi PVE symulowane |
+| Python serwera | 157/157 | Dodatkowe testy blokady i przejściowego trybu USB oraz test rzeczywistego zapisu hasła z potoku. APT, konta, udev i usługi PVE symulowane |
 | desktop/tests | 28/28 | Kreator PL/EN, odnowienie połączenia, kontrola podsieci i odzyskiwanie. Lokalne SSH Paramiko, klucz szyfrowany, hasło, odmowa, błędne dane, zmiana odcisku przed autoryzacją, niedostępny port, przerwanie, transmisja, walidacja i integralność. Operacje PVE symulowane. Archiwa, metadane i kopia w katalogach tymczasowych |
 | Instalacja i odzyskiwanie | PASS w symulacji | Skrypt z tagu v1.0.4, błąd restartu, rollback, aktualizacja, porównanie konfiguracji i TLS, pełne usunięcie, kontrola oraz reinstalacja |
 | Ochrona i USB | PASS w symulacji | Preflight odrzuca niedozwolone operacje, testy OB/OL, FSD, zaniku komunikacji, urządzeń obecnych i nieobecnych, praw USB i kont należą do powyższych zestawów |
 | test-nut.sh, integration_multi.py | PASS | Rzeczywiste procesy NUT, symulowane źródła, 21 klientów w jednym teście, sześć sterowników i ośmiu klientów w drugim, izolacja aliasów i FSD |
-| Nagłówek | 84/84 | Firefox, 7 zakładek, PL/EN, oba motywy, 390, 1280 i 2048 px, ten sam styl podpisu i wersji (8,91 px) |
+| Nagłówek | 84/84 | Firefox, 7 szerokości, PL/EN, oba motywy, skala CSS 80%, 100%, 125%, podpis i wersja (8,91 px) |
 | HTTPS | PASS | Lokalny Gunicorn, Firefox i Chromium, wyjątek dla witryny, diagnostyka i zmiana hasła PL/EN. Pięć dodatkowych prób Firefox z certyfikatem testowym obejmuje kreator, ponowienie, sesje, motywy, urządzenia i statusy |
 | Kontrole | PASS | ShellCheck, node --check, test_status.js, udevadm verify, git diff --check |
 | GUI | Próby uruchomienia | Windows Server 2022 x64, macOS 15 ARM64, Ubuntu 22.04 x64. Testy okna i osadzonego pakietu. AppImage uruchomiony także z systemem plików Linux Mint Cinnamon 22.3 w chroot bez FUSE z Xvfb. Wynik konkretnej kompilacji w GitHub Actions |

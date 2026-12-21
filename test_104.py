@@ -28,6 +28,7 @@ class USB(unittest.TestCase):
         self.enterContext(patch("grp.getgrnam", return_value=SimpleNamespace(gr_gid=110)))
         self.enterContext(patch("stat.S_ISCHR", return_value=True))
         # Ordinary temporary files have rdev 0. Model ownership without privileges.
+        self.policy = [0, 23, 0o640]
         self.attrs = {}
         self.enterContext(patch("nut_usb.attributes", side_effect=lambda st: list(self.attrs[st.st_ino])))
         self.chown = self.enterContext(patch("os.chown", side_effect=self.setgroup))
@@ -43,7 +44,13 @@ class USB(unittest.TestCase):
 
     def command(self, args, **kw):
         if args[:2] == ["udevadm", "trigger"]:
-            self.event(Path(args[-1]))
+            path = Path(args[-1])
+            if usb.RULE.exists():
+                self.event(path)
+            else:
+                self.assertIn("--settle", args)
+                self.attrs[usb.device(path)[1].stat().st_ino][:] = self.policy
+
         return SimpleNamespace(returncode=0)
 
     def plug(self, number=2, vid="0463", pid="ffff"):
@@ -63,6 +70,32 @@ class USB(unittest.TestCase):
             self.attrs[usb.device(path)[1].stat().st_ino][:] = [0, 110, 0o664]
             usb.observe("after", path)
 
+    def restore(self):
+        rule = usb.RULE.read_bytes()
+        usb.RULE.unlink()
+        try:
+            usb.restore()
+        finally:
+            usb.RULE.write_bytes(rule)
+
+    def test_pending_boot_mode_and_custom_policy(self):
+        usb.activate()
+        usb.BOOT.write_text("reboot")
+        path, attrs = self.plug()
+        attrs[:] = [0, 0, 0o666]
+        self.event(path)
+        usb.activate()
+        self.policy = [0, 0, 0o664]
+        self.restore()
+        self.assertEqual(attrs, self.policy)
+        self.assertTrue(all(c.args[1] != 0o666 for c in self.chmod.call_args_list))
+        usb.BOOT.write_text("another")
+        attrs[:] = [0, 0, 0o666]
+        self.event(path)
+        self.policy = [0, 29, 0o660]
+        self.restore()
+        self.assertEqual(attrs, self.policy)
+
     def test_connected_multiple_and_unrelated(self):
         _, a = self.plug()
         _, b = self.plug(5, "051d", "0002")
@@ -74,10 +107,10 @@ class USB(unittest.TestCase):
         triggers = [x.args[0] for x in self.run.call_args_list if "trigger" in x.args[0]]
         self.assertEqual(len(triggers), 4)
         self.assertTrue(all("--subsystem-match=usb" in t for t in triggers))
-        usb.restore()
+        self.restore()
         self.assertEqual(a, other)
         self.assertEqual(b, other)
-        usb.restore()
+        self.restore()
         self.assertEqual(self.chown.call_count, 2)
 
     def test_late_and_reconnect(self):
@@ -88,7 +121,8 @@ class USB(unittest.TestCase):
         second, attrs = self.plug(12)
         attrs[:] = [0, 0, 0o664]
         self.event(second)
-        usb.restore()
+        self.policy = [0, 0, 0o664]
+        self.restore()
         self.assertEqual(attrs, [0, 0, 0o664])
         self.assertEqual(self.chown.call_count, 1)
 
@@ -96,11 +130,12 @@ class USB(unittest.TestCase):
         path, attrs = self.plug()
         self.event(path)
         usb.BOOT.write_text("b")
-        usb.restore()
+        self.restore()
         self.chown.assert_not_called()
-        attrs[:] = [0, 17, 0o600]
+        self.policy = [0, 17, 0o600]
+        attrs[:] = self.policy
         self.event(path)
-        usb.restore()
+        self.restore()
         self.assertEqual(attrs, [0, 17, 0o600])
 
     def test_changed_identity(self):
@@ -108,7 +143,7 @@ class USB(unittest.TestCase):
         self.event(path)
         for key in ("serial", "idVendor", "idProduct"):
             (path / key).write_text("0000")
-            usb.restore()
+            self.restore()
             self.chown.assert_not_called()
 
     def test_external_change(self):
@@ -116,7 +151,7 @@ class USB(unittest.TestCase):
         self.event(path)
         attrs[2] = 0o600
         with self.assertRaises(ValueError):
-            usb.restore()
+            self.restore()
         self.chown.assert_not_called()
 
     def test_unconfirmed(self):
@@ -124,14 +159,14 @@ class USB(unittest.TestCase):
         usb.observe("before", path)
         attrs[1] = 110
         with self.assertRaises(ValueError):
-            usb.restore()
+            self.restore()
         self.chown.assert_not_called()
 
     def test_in_use(self):
         path, _ = self.plug()
         self.event(path)
         with usb.device(path)[1].open(), self.assertRaises(ValueError):
-            usb.restore()
+            self.restore()
         self.chown.assert_not_called()
 
     def test_retry_after_chgrp(self):
@@ -139,9 +174,9 @@ class USB(unittest.TestCase):
         self.event(path)
         self.chmod.side_effect = PermissionError()
         with self.assertRaises(PermissionError):
-            usb.restore()
+            self.restore()
         self.chmod.side_effect = self.setmode
-        usb.restore()
+        self.restore()
         self.assertEqual(attrs, [0, 23, 0o640])
 
     def test_permission_failure(self):

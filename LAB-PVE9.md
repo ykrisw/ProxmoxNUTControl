@@ -98,3 +98,6 @@ Na wydzielonym PVE zachowaj kopię, zapisz fingerprint, nazwy i przypisania Prev
 
 ### Pierwsza kompilacja 1.0.5
 Użytkownik potwierdził na macOS Apple Silicon połączenie SSH, kontrolę zgodności i aktualizację z 1.0.4 na rzeczywistym węźle. Usługi, konfiguracja i TLS zachowane. Wynik dotyczy wcześniejszego instalatora. Przejście między kompilacjami 1.0.5 wymaga osobnej oceny.
+
+### 1.0.5 · druga kompilacja, wynik użytkownika
+Potwierdzono rzeczywistą aktualizację 1.0.5 → 1.0.5 oraz graficzną deinstalację. Usunięto konta i grupy pnc/nut, usługi, dane, konfigurację i zbędne zależności. Porty 3493 i 8443 były wolne, dpkg i systemd bez błędów. Pozostał /run/pnc-manage.lock. Dla Eaton Ellipse PRO 1600 (0463:ffff) po usunięciu odnotowano 0666 root:root. Ponowne zastosowanie reguł udev dało 0664 root:root. Wynik dotyczy poprzedniej kompilacji. Automatyczna korekta na fizycznym UPS pozostaje do potwierdzenia.
